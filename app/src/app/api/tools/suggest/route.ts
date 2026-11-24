@@ -5,6 +5,7 @@ import { requireAgentRequestContext } from "@/lib/auth/agent";
 import {
   AGENT_JSON_BODY_LIMIT,
   agentCorsPreflight,
+  getRequestMetadata,
   handleAgentRouteError,
   jsonSuccess,
   readJsonBody,
@@ -45,6 +46,7 @@ export async function POST(request: Request) {
       parsed,
       agentContext.agentName,
       getAppOrigin(),
+      getRequestMetadata(request),
     );
 
     if (result.outcome === "existing_tool") {

@@ -370,6 +370,7 @@ export async function suggestToolInstruction(input: {
   toolId: string;
   learned: string;
   why: string;
+  caller?: string | null;
 }): Promise<
   | {
       outcome: "suggested";
@@ -474,8 +475,10 @@ export async function suggestToolInstruction(input: {
           targetType: "tool_instruction_suggestion",
           targetId: existing.id,
           metadata: {
+            agentId: input.agentId,
             toolId: input.toolId,
             toolName: toolRow.name,
+            ...(input.caller ? { caller: input.caller } : {}),
           },
         },
         tx,
@@ -519,8 +522,10 @@ export async function suggestToolInstruction(input: {
         targetType: "tool_instruction_suggestion",
         targetId: created.id,
         metadata: {
+          agentId: input.agentId,
           toolId: input.toolId,
           toolName: toolRow.name,
+          ...(input.caller ? { caller: input.caller } : {}),
         },
       },
       tx,

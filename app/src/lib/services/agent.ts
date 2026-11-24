@@ -5,7 +5,7 @@ import { assertGrantCanBeRequested } from "@/lib/core/grants";
 import { decryptSecret } from "@/lib/crypto";
 import { getDb } from "@/lib/db/client";
 import { accessGrants, tools } from "@/lib/db/schema";
-import { AppError } from "@/lib/http";
+import { AppError, type AgentRequestMetadata } from "@/lib/http";
 import {
   notifyAccessRequestCreated,
   notifyInstructionSuggestionCreated,
@@ -14,6 +14,24 @@ import {
 import { suggestToolInstruction as createToolInstructionSuggestion } from "@/lib/services/tool-instructions";
 import { suggestTool as createToolSuggestion } from "@/lib/services/tool-suggestions";
 import { generateTotpSnapshot } from "@/lib/totp-server";
+
+function formatRequestAuditMetadata(requestMetadata?: AgentRequestMetadata) {
+  return {
+    ip: requestMetadata?.ip?.slice(0, 45) ?? null,
+    userAgent: requestMetadata?.userAgent?.slice(0, 256) ?? null,
+    ...(requestMetadata?.caller ? { caller: requestMetadata.caller } : {}),
+  };
+}
+
+async function logBestEffortAgentAudit(
+  entry: Parameters<typeof appendAuditLog>[0],
+) {
+  try {
+    await appendAuditLog(entry);
+  } catch {
+    // Audit logging on refused requests must never mask the primary 4xx/5xx error.
+  }
+}
 
 export async function listToolsForAgent(
   organizationId: string,
@@ -42,6 +60,13 @@ export async function listToolsForAgent(
       id: tool.id,
       name: tool.name,
       description: tool.description,
+      ...(tool.url ? { url: tool.url } : {}),
+      auth_type: tool.authType,
+      totp_configured: Boolean(
+        tool.credentialMode === "shared"
+          ? tool.totpSecretEncrypted
+          : grant?.totpSecretEncrypted,
+      ),
       your_access: grant?.status ?? "none",
       denial_reason: grant?.denialReason ?? undefined,
     };
@@ -55,6 +80,7 @@ export async function requestAccess(
   reason: string,
   agentName: string,
   appOrigin?: string,
+  requestMetadata?: AgentRequestMetadata,
 ) {
   const db = getDb();
   const tool = await db.query.tools.findFirst({
@@ -62,6 +88,22 @@ export async function requestAccess(
   });
 
   if (!tool) {
+    await logBestEffortAgentAudit({
+      organizationId,
+      actorType: "agent",
+      actorId: agentId,
+      actorLabel: agentName,
+      action: "grant.request_rejected",
+      targetType: "tool",
+      targetId: toolId,
+      metadata: {
+        agentId,
+        toolId,
+        toolName: null,
+        reason: "tool_not_found",
+        ...formatRequestAuditMetadata(requestMetadata),
+      },
+    });
     throw new AppError(
       "Tool not found.",
       404,
@@ -77,7 +119,27 @@ export async function requestAccess(
     ),
   });
 
-  assertGrantCanBeRequested(existing);
+  try {
+    assertGrantCanBeRequested(existing);
+  } catch (error) {
+    await logBestEffortAgentAudit({
+      organizationId,
+      actorType: "agent",
+      actorId: agentId,
+      actorLabel: agentName,
+      action: "grant.request_rejected",
+      targetType: "tool",
+      targetId: toolId,
+      metadata: {
+        agentId,
+        toolId,
+        toolName: tool.name,
+        reason: existing?.status === "approved" ? "already_approved" : "already_pending",
+        ...formatRequestAuditMetadata(requestMetadata),
+      },
+    });
+    throw error;
+  }
 
   let grantId = existing?.id;
   let requestedAt = new Date();
@@ -126,7 +188,12 @@ export async function requestAccess(
     action: "grant.requested",
     targetType: "access_grant",
     targetId: grantId,
-    metadata: { agentId, toolId, toolName: tool.name },
+    metadata: {
+      agentId,
+      toolId,
+      toolName: tool.name,
+      ...(requestMetadata?.caller ? { caller: requestMetadata.caller } : {}),
+    },
   });
 
   if (appOrigin) {
@@ -155,7 +222,7 @@ export async function getCredentialForAgent(
   agentId: string,
   toolId: string,
   agentName: string,
-  requestMetadata?: { ip: string | null; userAgent: string | null },
+  requestMetadata?: AgentRequestMetadata,
 ) {
   const db = getDb();
   const tool = await db.query.tools.findFirst({
@@ -163,6 +230,22 @@ export async function getCredentialForAgent(
   });
 
   if (!tool) {
+    await logBestEffortAgentAudit({
+      organizationId,
+      actorType: "agent",
+      actorId: agentId,
+      actorLabel: agentName,
+      action: "credential.refused",
+      targetType: "tool",
+      targetId: toolId,
+      metadata: {
+        agentId,
+        toolId,
+        toolName: null,
+        reason: "tool_not_found",
+        ...formatRequestAuditMetadata(requestMetadata),
+      },
+    });
     throw new AppError(
       "Tool not found.",
       404,
@@ -180,7 +263,9 @@ export async function getCredentialForAgent(
 
   if (!grant || grant.status !== "approved") {
     let hint = "Request access first via POST /api/tools/{tool_id}/request with a reason.";
+    let refusalReason = "grant_none";
     if (grant) {
+      refusalReason = `grant_${grant.status}`;
       if (grant.status === "pending") {
         hint = "Your request is pending human review. Check status via GET /api/tools.";
       } else if (grant.status === "denied") {
@@ -189,6 +274,22 @@ export async function getCredentialForAgent(
         hint = "Your access was revoked. Submit a new request via POST /api/tools/{tool_id}/request.";
       }
     }
+    await logBestEffortAgentAudit({
+      organizationId,
+      actorType: "agent",
+      actorId: agentId,
+      actorLabel: agentName,
+      action: "credential.refused",
+      targetType: "tool",
+      targetId: toolId,
+      metadata: {
+        agentId,
+        toolId,
+        toolName: tool.name,
+        reason: refusalReason,
+        ...formatRequestAuditMetadata(requestMetadata),
+      },
+    });
     throw new AppError("This tool has not been approved for the agent.", 403, hint);
   }
 
@@ -198,6 +299,22 @@ export async function getCredentialForAgent(
       : grant.credentialEncrypted;
 
   if (!credentialEncrypted) {
+    await logBestEffortAgentAudit({
+      organizationId,
+      actorType: "agent",
+      actorId: agentId,
+      actorLabel: agentName,
+      action: "credential.refused",
+      targetType: "tool",
+      targetId: toolId,
+      metadata: {
+        agentId,
+        toolId,
+        toolName: tool.name,
+        reason: "credential_not_configured",
+        ...formatRequestAuditMetadata(requestMetadata),
+      },
+    });
     throw new AppError("Credential is not configured.", 500);
   }
 
@@ -206,6 +323,22 @@ export async function getCredentialForAgent(
     tool.credentialExpiresAt &&
     tool.credentialExpiresAt.getTime() <= Date.now()
   ) {
+    await logBestEffortAgentAudit({
+      organizationId,
+      actorType: "agent",
+      actorId: agentId,
+      actorLabel: agentName,
+      action: "credential.refused",
+      targetType: "tool",
+      targetId: toolId,
+      metadata: {
+        agentId,
+        toolId,
+        toolName: tool.name,
+        reason: "credential_expired",
+        ...formatRequestAuditMetadata(requestMetadata),
+      },
+    });
     throw new AppError(
       "Credential has expired.",
       403,
@@ -234,8 +367,7 @@ export async function getCredentialForAgent(
       agentId,
       toolId,
       toolName: tool.name,
-      ip: requestMetadata?.ip?.slice(0, 45) ?? null,
-      userAgent: requestMetadata?.userAgent?.slice(0, 256) ?? null,
+      ...formatRequestAuditMetadata(requestMetadata),
     },
   });
 
@@ -254,7 +386,7 @@ export async function getOtpForAgent(
   agentId: string,
   toolId: string,
   agentName: string,
-  requestMetadata?: { ip: string | null; userAgent: string | null },
+  requestMetadata?: AgentRequestMetadata,
 ) {
   const db = getDb();
   const tool = await db.query.tools.findFirst({
@@ -262,6 +394,22 @@ export async function getOtpForAgent(
   });
 
   if (!tool) {
+    await logBestEffortAgentAudit({
+      organizationId,
+      actorType: "agent",
+      actorId: agentId,
+      actorLabel: agentName,
+      action: "otp.refused",
+      targetType: "tool",
+      targetId: toolId,
+      metadata: {
+        agentId,
+        toolId,
+        toolName: null,
+        reason: "tool_not_found",
+        ...formatRequestAuditMetadata(requestMetadata),
+      },
+    });
     throw new AppError(
       "Tool not found.",
       404,
@@ -279,7 +427,9 @@ export async function getOtpForAgent(
 
   if (!grant || grant.status !== "approved") {
     let hint = "Request access first via POST /api/tools/{tool_id}/request with a reason.";
+    let refusalReason = "grant_none";
     if (grant) {
+      refusalReason = `grant_${grant.status}`;
       if (grant.status === "pending") {
         hint = "Your request is pending human review. Check status via GET /api/tools.";
       } else if (grant.status === "denied") {
@@ -288,6 +438,22 @@ export async function getOtpForAgent(
         hint = "Your access was revoked. Submit a new request via POST /api/tools/{tool_id}/request.";
       }
     }
+    await logBestEffortAgentAudit({
+      organizationId,
+      actorType: "agent",
+      actorId: agentId,
+      actorLabel: agentName,
+      action: "otp.refused",
+      targetType: "tool",
+      targetId: toolId,
+      metadata: {
+        agentId,
+        toolId,
+        toolName: tool.name,
+        reason: refusalReason,
+        ...formatRequestAuditMetadata(requestMetadata),
+      },
+    });
     throw new AppError("This tool has not been approved for the agent.", 403, hint);
   }
 
@@ -296,6 +462,22 @@ export async function getOtpForAgent(
     tool.credentialExpiresAt &&
     tool.credentialExpiresAt.getTime() <= Date.now()
   ) {
+    await logBestEffortAgentAudit({
+      organizationId,
+      actorType: "agent",
+      actorId: agentId,
+      actorLabel: agentName,
+      action: "otp.refused",
+      targetType: "tool",
+      targetId: toolId,
+      metadata: {
+        agentId,
+        toolId,
+        toolName: tool.name,
+        reason: "credential_expired",
+        ...formatRequestAuditMetadata(requestMetadata),
+      },
+    });
     throw new AppError(
       "Credential has expired.",
       403,
@@ -309,6 +491,22 @@ export async function getOtpForAgent(
       : grant.totpSecretEncrypted;
 
   if (!totpSecretEncrypted) {
+    await logBestEffortAgentAudit({
+      organizationId,
+      actorType: "agent",
+      actorId: agentId,
+      actorLabel: agentName,
+      action: "otp.refused",
+      targetType: "tool",
+      targetId: toolId,
+      metadata: {
+        agentId,
+        toolId,
+        toolName: tool.name,
+        reason: "totp_not_configured",
+        ...formatRequestAuditMetadata(requestMetadata),
+      },
+    });
     throw new AppError(
       "TOTP is not configured for this tool.",
       404,
@@ -330,8 +528,7 @@ export async function getOtpForAgent(
       agentId,
       toolId,
       toolName: tool.name,
-      ip: requestMetadata?.ip?.slice(0, 45) ?? null,
-      userAgent: requestMetadata?.userAgent?.slice(0, 256) ?? null,
+      ...formatRequestAuditMetadata(requestMetadata),
     },
   });
 
@@ -352,6 +549,7 @@ export async function suggestTool(
   },
   agentName: string,
   appOrigin?: string,
+  requestMetadata?: AgentRequestMetadata,
 ) {
   const result = await createToolSuggestion({
     organizationId,
@@ -360,6 +558,7 @@ export async function suggestTool(
     name: input.name,
     url: input.url,
     reason: input.reason,
+    caller: requestMetadata?.caller ?? null,
   });
 
   if (
@@ -397,12 +596,29 @@ export async function suggestToolInstruction(
   },
   agentName: string,
   appOrigin?: string,
+  requestMetadata?: AgentRequestMetadata,
 ) {
   const tool = await getDb().query.tools.findFirst({
     where: and(eq(tools.id, toolId), eq(tools.organizationId, organizationId)),
   });
 
   if (!tool) {
+    await logBestEffortAgentAudit({
+      organizationId,
+      actorType: "agent",
+      actorId: agentId,
+      actorLabel: agentName,
+      action: "tool_instruction_suggestion.rejected",
+      targetType: "tool",
+      targetId: toolId,
+      metadata: {
+        agentId,
+        toolId,
+        toolName: null,
+        reason: "tool_not_found",
+        ...formatRequestAuditMetadata(requestMetadata),
+      },
+    });
     throw new AppError(
       "Tool not found.",
       404,
@@ -410,14 +626,57 @@ export async function suggestToolInstruction(
     );
   }
 
-  const result = await createToolInstructionSuggestion({
-    organizationId,
-    agentId,
-    agentName,
-    toolId,
-    learned: input.learned,
-    why: input.why,
-  });
+  let result;
+  try {
+    result = await createToolInstructionSuggestion({
+      organizationId,
+      agentId,
+      agentName,
+      toolId,
+      learned: input.learned,
+      why: input.why,
+      caller: requestMetadata?.caller ?? null,
+    });
+  } catch (error) {
+    if (error instanceof AppError && error.status === 403) {
+      await logBestEffortAgentAudit({
+        organizationId,
+        actorType: "agent",
+        actorId: agentId,
+        actorLabel: agentName,
+        action: "tool_instruction_suggestion.rejected",
+        targetType: "tool",
+        targetId: toolId,
+        metadata: {
+          agentId,
+          toolId,
+          toolName: tool.name,
+          reason: "grant_not_approved",
+          ...formatRequestAuditMetadata(requestMetadata),
+        },
+      });
+    }
+    throw error;
+  }
+
+  if (result.outcome === "dismissed") {
+    await logBestEffortAgentAudit({
+      organizationId,
+      actorType: "agent",
+      actorId: agentId,
+      actorLabel: agentName,
+      action: "tool_instruction_suggestion.rejected",
+      targetType: "tool_instruction_suggestion",
+      targetId: result.suggestionId,
+      metadata: {
+        agentId,
+        toolId,
+        toolName: tool.name,
+        reason: "dismissed_for_version",
+        ...formatRequestAuditMetadata(requestMetadata),
+      },
+    });
+  }
 
   if (result.outcome === "suggested" && !result.existing && appOrigin) {
     try {

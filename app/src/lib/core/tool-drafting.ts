@@ -88,7 +88,7 @@ export const toolDraftSchema = z.object({
   url: z
     .union([z.string().trim().max(500), z.null()])
     .transform((value) => normalizeToolUrl(value) ?? undefined),
-  instructions: z.string().trim().min(20).max(4000),
+  instructions: z.string().trim().min(20).max(16000),
   warnings: toolWarningsSchema,
 });
 
@@ -103,7 +103,7 @@ export const toolSetupGuideMetadataSchema = z.object({
 export type ToolSetupGuideMetadata = z.infer<typeof toolSetupGuideMetadataSchema>;
 
 export const toolInstructionsDraftSchema = z.object({
-  instructions: z.string().trim().min(20).max(4000),
+  instructions: z.string().trim().min(20).max(16000),
   warnings: toolWarningsSchema,
 });
 

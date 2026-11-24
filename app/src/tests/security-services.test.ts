@@ -180,25 +180,48 @@ test("direct D1 assignment cannot enable access if its audit write fails", async
   }
 });
 
-test("credential vending fails closed for missing tools, missing grants, revoked grants, expiry, and audit failures", async () => {
-  for (const status of ["pending", "denied", "revoked", null] as const) {
+test("credential vending fails closed for missing tools, missing grants, revoked grants, expiry, and audit failures while recording refusal telemetry", async () => {
+  for (const [status, expectedReason] of [
+    ["pending", "grant_pending"],
+    ["denied", "grant_denied"],
+    ["revoked", "grant_revoked"],
+    [null, "grant_none"],
+  ] as const) {
     const db = credentialDb({ status });
     await withDb(db, () => assert.rejects(
-      () => getCredentialForAgent("org-1", "agent-1", "tool-1", "Agent"),
+      () => getCredentialForAgent("org-1", "agent-1", "tool-1", "Agent", {
+        ip: "203.0.113.12",
+        userAgent: "audit-test/1.0",
+        caller: "lane:test",
+      }),
       (error) => error instanceof AppError && error.status === 403,
     ));
-    assert.equal(db.audits.length, 0);
+    assert.equal(db.audits.length, 1);
+    assert.equal(db.audits[0].action, "credential.refused");
+    assert.deepEqual(db.audits[0].metadata, {
+      agentId: "agent-1",
+      toolId: "tool-1",
+      toolName: "GitHub",
+      reason: expectedReason,
+      ip: "203.0.113.12",
+      userAgent: "audit-test/1.0",
+      caller: "lane:test",
+    });
+    assert.equal(JSON.stringify(db.audits).includes("secret"), false);
   }
-  for (const [options, status] of [
-    [{ missingTool: true }, 404],
-    [{ expiresAt: new Date(Date.now() - 1) }, 403],
+  for (const [options, status, expectedReason, expectedToolName] of [
+    [{ missingTool: true }, 404, "tool_not_found", null],
+    [{ expiresAt: new Date(Date.now() - 1) }, 403, "credential_expired", "GitHub"],
   ] as const) {
     const db = credentialDb(options);
     await withDb(db, () => assert.rejects(
       () => getCredentialForAgent("org-1", "agent-1", "tool-1", "Agent"),
       (error) => error instanceof AppError && error.status === status,
     ));
-    assert.equal(db.audits.length, 0);
+    assert.equal(db.audits.length, 1);
+    assert.equal(db.audits[0].action, "credential.refused");
+    assert.equal((db.audits[0].metadata as Record<string, unknown>).reason, expectedReason);
+    assert.equal((db.audits[0].metadata as Record<string, unknown>).toolName, expectedToolName);
   }
   const db = credentialDb({ failAudit: true });
   await withDb(db, () => assert.rejects(

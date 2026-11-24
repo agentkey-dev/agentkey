@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import test from "node:test";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
-import { accessGrants, auditLog, toolInstructionVersions, tools } from "@/lib/db/schema";
+import {
+  accessGrants,
+  auditLog,
+  toolInstructionSuggestions,
+  toolInstructionVersions,
+  tools,
+} from "@/lib/db/schema";
 import { updateTool } from "@/lib/services/admin";
 
 test("tool rotation preserves multiline credentials and returns existing access", async () => {
@@ -74,5 +80,89 @@ test("tool rotation preserves multiline credentials and returns existing access"
     globalThis.__toolProvisioningDb = previousDb;
     if (previousEncryptionKey === undefined) delete process.env.ENCRYPTION_KEY;
     else process.env.ENCRYPTION_KEY = previousEncryptionKey;
+  }
+});
+
+test("accepting a pending instruction suggestion succeeds even after currentInstructionVersionId advanced", async () => {
+  const previousDb = globalThis.__toolProvisioningDb;
+  let stored = {
+    id: "tool-1", organizationId: "org-1", configKey: "example", name: "Example",
+    description: "Synthetic tool", url: null, authType: "api_key" as const, credentialMode: "shared" as const,
+    instructions: "Initial guide v2", currentInstructionVersionId: "version-2",
+    credentialEncrypted: "enc", totpSecretEncrypted: null,
+    credentialLastRotatedAt: null, credentialExpiresAt: null,
+  };
+  let suggestion = {
+    id: "00000000-0000-4000-8000-000000000001",
+    organizationId: "org-1",
+    toolId: "tool-1",
+    baseVersionId: "version-1",
+    learned: "Pass --profile example.",
+    status: "pending" as "pending" | "accepted",
+    acceptedVersionId: null as string | null,
+  };
+  const db = {
+    query: {
+      tools: { findFirst: async () => stored },
+      toolInstructionSuggestions: { findFirst: async () => suggestion },
+      toolSuggestions: { findMany: async () => [] },
+    },
+    insert(table: unknown) {
+      return {
+        values(values: Record<string, unknown>) {
+          if (table === toolInstructionVersions) {
+            return { returning: async () => [{ ...values, id: "version-3" }] };
+          }
+          assert.equal(table, auditLog);
+          return Promise.resolve();
+        },
+      };
+    },
+    update(table: unknown) {
+      return {
+        set(values: Record<string, unknown>) {
+          return {
+            where() {
+              if (table === toolInstructionSuggestions) {
+                suggestion = { ...suggestion, ...(values as Partial<typeof suggestion>) };
+                return Promise.resolve();
+              }
+              assert.equal(table, tools);
+              return {
+                returning: async () => {
+                  stored = { ...stored, ...(values as Partial<typeof stored>) };
+                  return [stored];
+                },
+              };
+            },
+          };
+        },
+      };
+    },
+    select() {
+      return {
+        from() { return this; },
+        innerJoin() { return this; },
+        where() { return this; },
+        orderBy: async () => [],
+      };
+    },
+  };
+  globalThis.__toolProvisioningDb = db as never;
+  try {
+    await updateTool(
+      "org-1",
+      "tool-1",
+      {
+        instructions: "Initial guide v2\n\nPass --profile example.",
+        acceptedInstructionSuggestionId: suggestion.id,
+      },
+      { actorId: "admin-1", actorEmail: "admin@example.invalid" },
+    );
+    assert.equal(stored.currentInstructionVersionId, "version-3");
+    assert.equal(suggestion.status, "accepted");
+    assert.equal(suggestion.acceptedVersionId, "version-3");
+  } finally {
+    globalThis.__toolProvisioningDb = previousDb;
   }
 });

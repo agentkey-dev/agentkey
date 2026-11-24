@@ -75,12 +75,15 @@ type DbExecutor = DbScope;
 
 const ACCESS_HISTORY_ACTIONS = [
   "grant.requested",
+  "grant.request_rejected",
   "grant.assigned",
   "grant.approved",
   "grant.denied",
   "grant.revoked",
   "credential.vended",
+  "credential.refused",
   "otp.vended",
+  "otp.refused",
 ] as const;
 const STALE_ROTATION_DAYS = 90;
 const EXPIRY_WARNING_DAYS = 14;
@@ -1470,13 +1473,9 @@ export async function updateTool(
       throw new AppError("Instruction suggestion not found.", 404);
     }
 
-    if (
-      acceptedSuggestion &&
-      (acceptedSuggestion.status !== "pending" ||
-        acceptedSuggestion.baseVersionId !== existing.currentInstructionVersionId)
-    ) {
+    if (acceptedSuggestion && acceptedSuggestion.status !== "pending") {
       throw new AppError(
-        "This instruction suggestion is no longer pending for the current guide version.",
+        "This instruction suggestion is no longer pending.",
         409,
       );
     }
@@ -1487,19 +1486,25 @@ export async function updateTool(
         : input.instructions === undefined
           ? existing.instructions
           : input.instructions || null;
+    const shouldCreateInstructionVersion =
+      restoredVersion !== null ||
+      acceptedSuggestion !== null ||
+      (nextInstructions ?? "") !== (existing.instructions ?? "");
     const versionSource =
       restoredVersion !== null
         ? "restore"
         : acceptedSuggestion
           ? "suggestion_accept"
           : "manual";
-    const version = await createToolInstructionVersion(tx, {
-      organizationId,
-      toolId,
-      instructions: nextInstructions,
-      source: versionSource,
-      actor,
-    });
+    const version = shouldCreateInstructionVersion
+      ? await createToolInstructionVersion(tx, {
+          organizationId,
+          toolId,
+          instructions: nextInstructions,
+          source: versionSource,
+          actor,
+        })
+      : null;
 
     const [updated] = await tx
       .update(tools)
@@ -1512,7 +1517,8 @@ export async function updateTool(
             : normalizeToolUrl(input.url) ?? null,
         authType: input.authType ?? existing.authType,
         instructions: nextInstructions,
-        currentInstructionVersionId: version.id,
+        currentInstructionVersionId:
+          version?.id ?? existing.currentInstructionVersionId,
         credentialEncrypted:
           shouldRotateCredential && nextCredential
             ? encryptSecret(nextCredential)
@@ -1550,7 +1556,7 @@ export async function updateTool(
           clearedTotp: shouldClearTotp,
           credentialMode: updated.credentialMode,
           name: updated.name,
-          instructionVersionSource: versionSource,
+          ...(version ? { instructionVersionSource: versionSource } : {}),
           toolId: updated.id,
           toolName: updated.name,
         },
@@ -1558,25 +1564,27 @@ export async function updateTool(
       tx,
     );
 
-    await appendAuditLog(
-      {
-        organizationId,
-        actorType: "human",
-        actorId: actor.actorId,
-        actorLabel: actor.actorEmail,
-        action: "tool.instructions.version_created",
-        targetType: "tool_instruction_version",
-        targetId: version.id,
-        metadata: {
-          source: versionSource,
-          toolId: updated.id,
-          toolName: updated.name,
+    if (version) {
+      await appendAuditLog(
+        {
+          organizationId,
+          actorType: "human",
+          actorId: actor.actorId,
+          actorLabel: actor.actorEmail,
+          action: "tool.instructions.version_created",
+          targetType: "tool_instruction_version",
+          targetId: version.id,
+          metadata: {
+            source: versionSource,
+            toolId: updated.id,
+            toolName: updated.name,
+          },
         },
-      },
-      tx,
-    );
+        tx,
+      );
+    }
 
-    if (restoredVersion) {
+    if (restoredVersion && version) {
       await appendAuditLog(
         {
           organizationId,
@@ -1596,7 +1604,7 @@ export async function updateTool(
       );
     }
 
-    if (acceptedSuggestion) {
+    if (acceptedSuggestion && version) {
       await tx
         .update(toolInstructionSuggestions)
         .set({

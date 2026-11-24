@@ -6,14 +6,17 @@ import {
   agentCorsPreflight,
   AppError,
   getClientIp,
+  getRequestMetadata,
   jsonData,
   readJsonBody,
+  sanitizeCallerContext,
 } from "@/lib/http";
 import {
   assignToolToAgentSchema,
   requestAccessSchema,
   suggestToolInstructionSchema,
   updateAgentSchema,
+  updateToolSchema,
 } from "@/lib/validation";
 import {
   GET as getSuggestSchema,
@@ -374,4 +377,39 @@ test("rotating a forged X-Forwarded-For does not produce distinct rate-limit key
       process.env.TRUSTED_PROXY_COUNT = previous;
     }
   }
+});
+
+test("getRequestMetadata sanitizes and bounds optional X-AgentKey-Caller header", () => {
+  assert.equal(
+    sanitizeCallerContext("  role=lane;\nscript=reader\x00  "),
+    "role=lane; script=reader",
+  );
+
+  const withCaller = new Request("https://agentkey.dev/api/tools", {
+    headers: {
+      "cf-connecting-ip": "203.0.113.7",
+      "user-agent": "node",
+      "x-agentkey-caller": "  role=lane;\tscript=reader " + "x".repeat(200),
+    },
+  });
+  const meta = getRequestMetadata(withCaller);
+  assert.equal(meta.ip, "203.0.113.7");
+  assert.equal(meta.userAgent, "node");
+  assert.equal(meta.caller?.length, 160);
+  assert.equal(meta.caller?.startsWith("role=lane; script=reader "), true);
+
+  const withoutCaller = new Request("https://agentkey.dev/api/tools", {
+    headers: { "cf-connecting-ip": "203.0.113.7" },
+  });
+  assert.equal("caller" in getRequestMetadata(withoutCaller), false);
+});
+
+test("updateToolSchema accepts usage guides beyond 4000 characters up to 16000", () => {
+  const guide = "Step: ".repeat(1500); // 9000 chars
+  const parsed = updateToolSchema.parse({ instructions: guide });
+  assert.equal(parsed.instructions?.length, guide.trim().length);
+  assert.equal(
+    updateToolSchema.safeParse({ instructions: "x".repeat(16001) }).success,
+    false,
+  );
 });

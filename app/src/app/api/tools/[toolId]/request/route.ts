@@ -3,6 +3,7 @@ import { requireAgentRequestContext } from "@/lib/auth/agent";
 import {
   AGENT_JSON_BODY_LIMIT,
   agentCorsPreflight,
+  getRequestMetadata,
   handleAgentRouteError,
   jsonSuccess,
   readJsonBody,
@@ -49,6 +50,7 @@ export async function POST(
       parsed.reason,
       agentContext.agentName,
       getAppOrigin(),
+      getRequestMetadata(request),
     );
 
     return withAgentCors(

@@ -115,6 +115,7 @@ type SuggestToolInput = {
   name: string;
   url?: string;
   reason: string;
+  caller?: string | null;
 };
 
 type SuggestToolResult =
@@ -278,8 +279,10 @@ export async function suggestTool(input: SuggestToolInput): Promise<SuggestToolR
           targetType: "tool",
           targetId: matchingTool.id,
           metadata: {
+            agentId: input.agentId,
             toolId: matchingTool.id,
             toolName: matchingTool.name,
+            ...(input.caller ? { caller: input.caller } : {}),
           },
         },
         tx,
@@ -314,7 +317,9 @@ export async function suggestTool(input: SuggestToolInput): Promise<SuggestToolR
           targetType: "tool_suggestion",
           targetId: matchingSuggestion.id,
           metadata: {
+            agentId: input.agentId,
             retryAfter: matchingSuggestion.dismissedUntil.toISOString(),
+            ...(input.caller ? { caller: input.caller } : {}),
           },
         },
         tx,
@@ -389,12 +394,14 @@ export async function suggestTool(input: SuggestToolInput): Promise<SuggestToolR
             // proposed one — the two now diverge whenever a later supporter
             // submits a different name or URL, and the audit trail should
             // reflect what the admin will actually see in the inbox.
+            agentId: input.agentId,
             toolName: matchingSuggestion.name,
             url: canAdoptDomain
               ? identity.normalizedUrl
               : matchingSuggestion.url,
             submittedName: input.name,
             submittedUrl: identity.normalizedUrl,
+            ...(input.caller ? { caller: input.caller } : {}),
           },
         },
         tx,
@@ -437,8 +444,10 @@ export async function suggestTool(input: SuggestToolInput): Promise<SuggestToolR
         targetType: "tool_suggestion",
         targetId: created.id,
         metadata: {
+          agentId: input.agentId,
           toolName: created.name,
           url: created.url,
+          ...(input.caller ? { caller: input.caller } : {}),
         },
       },
       tx,

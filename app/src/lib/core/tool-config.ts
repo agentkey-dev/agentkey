@@ -36,7 +36,7 @@ const importedToolSchema = z
       ),
     authType: z.enum(["api_key", "oauth_token", "bot_token", "login", "other"]),
     credentialMode: z.enum(["shared", "per_agent"]),
-    instructions: z.string().trim().max(4000).default(""),
+    instructions: z.string().trim().max(16000).default(""),
     credentialConfigured: z.boolean().optional(),
     totpConfigured: z.boolean().optional(),
   })

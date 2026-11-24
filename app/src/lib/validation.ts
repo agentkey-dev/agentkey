@@ -48,6 +48,8 @@ export const updateAgentSchema = z.object({
   description: z.string().trim().max(500).optional(),
 });
 
+export const TOOL_INSTRUCTIONS_MAX_LENGTH = 16000;
+
 export const createToolSchema = z
   .object({
     name: z.string().trim().min(2).max(120),
@@ -65,7 +67,7 @@ export const createToolSchema = z
     credentialMode: z.enum(["shared", "per_agent"]),
     credential: z.string().trim().optional(),
     totpSecret: z.string().trim().max(500).optional(),
-    instructions: z.string().trim().max(4000).optional(),
+    instructions: z.string().trim().max(TOOL_INSTRUCTIONS_MAX_LENGTH).optional(),
     sourceSuggestionId: z.string().uuid().optional(),
   })
   .superRefine((value, ctx) => {
@@ -115,7 +117,7 @@ export const updateToolSchema = z
     credential: z.string().trim().optional(),
     totpSecret: z.string().trim().max(500).optional(),
     clearTotpSecret: z.boolean().optional(),
-    instructions: z.string().trim().max(4000).optional(),
+    instructions: z.string().trim().max(TOOL_INSTRUCTIONS_MAX_LENGTH).optional(),
     credentialExpiresAt: z.string().datetime().nullable().optional(),
     acceptedInstructionSuggestionId: z.string().uuid().optional(),
     restoreInstructionVersionId: z.string().uuid().optional(),

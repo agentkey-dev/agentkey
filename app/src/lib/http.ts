@@ -80,12 +80,13 @@ export function jsonData(
 }
 
 const textDecoder = new TextDecoder();
-const AGENT_CORS_ALLOWED_HEADERS = "Authorization, Content-Type";
+const AGENT_CORS_ALLOWED_HEADERS =
+  "Authorization, Content-Type, X-AgentKey-Caller";
 const AGENT_CORS_EXPOSED_HEADERS =
   "X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, X-RateLimit-Policy";
 
 export const AGENT_JSON_BODY_LIMIT = 8192;
-export const ADMIN_JSON_BODY_LIMIT = 32768;
+export const ADMIN_JSON_BODY_LIMIT = 65536;
 export const AI_JSON_BODY_LIMIT = 65536;
 export const IMPORT_BODY_LIMIT = 262144;
 
@@ -277,12 +278,29 @@ export function isSameOriginRequest(request: Request, appOrigin: string) {
   return secFetchSite === "same-origin";
 }
 
-export function getRequestMetadata(request: Request) {
+export type AgentRequestMetadata = {
+  ip: string | null;
+  userAgent: string | null;
+  caller?: string | null;
+};
+
+export function sanitizeCallerContext(value: string | null | undefined) {
+  if (!value) {
+    return null;
+  }
+
+  const cleaned = value.replace(/[\x00-\x1f\x7f]+/g, " ").trim().slice(0, 160);
+
+  return cleaned || null;
+}
+
+export function getRequestMetadata(request: Request): AgentRequestMetadata {
   const ip = getClientIp(request);
   const userAgentRaw = request.headers.get("user-agent");
   const userAgent = userAgentRaw ? userAgentRaw.slice(0, 256) : null;
+  const caller = sanitizeCallerContext(request.headers.get("x-agentkey-caller"));
 
-  return { ip, userAgent };
+  return caller ? { ip, userAgent, caller } : { ip, userAgent };
 }
 
 function getAllowedAgentCorsOrigin(request: Request) {

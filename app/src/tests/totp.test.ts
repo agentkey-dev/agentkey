@@ -276,7 +276,8 @@ test("getCredentialForAgent and getOtpForAgent vend computed OTP codes without e
   assert.equal(audits[1].action, "otp.vended");
 });
 
-test("getOtpForAgent returns 404 when a tool has no TOTP secret configured", async () => {
+test("getOtpForAgent returns 404 and logs otp.refused when a tool has no TOTP secret configured", async () => {
+  const audits: Array<Record<string, unknown>> = [];
   const db = {
     query: {
       tools: {
@@ -301,14 +302,34 @@ test("getOtpForAgent returns 404 when a tool has no TOTP secret configured", asy
       },
     },
     insert() {
-      throw new Error("should not write audit log when TOTP is not configured");
+      return {
+        values: async (entry: Record<string, unknown>) => {
+          audits.push(entry);
+        },
+      };
     },
   };
 
   await withDb(db, () =>
     assert.rejects(
-      () => getOtpForAgent("org-1", "agent-1", "tool-linear", "Agent"),
+      () =>
+        getOtpForAgent("org-1", "agent-1", "tool-linear", "Agent", {
+          ip: "203.0.113.9",
+          userAgent: "otp-test/1.0",
+          caller: "pm:check",
+        }),
       (error) => error instanceof AppError && error.status === 404,
     ),
   );
+  assert.equal(audits.length, 1);
+  assert.equal(audits[0].action, "otp.refused");
+  assert.deepEqual(audits[0].metadata, {
+    agentId: "agent-1",
+    toolId: "tool-linear",
+    toolName: "Linear",
+    reason: "totp_not_configured",
+    ip: "203.0.113.9",
+    userAgent: "otp-test/1.0",
+    caller: "pm:check",
+  });
 });

@@ -20,14 +20,18 @@ const ACTION_LABELS: Record<string, string> = {
     "Instruction suggestion backed by another agent",
   "tool_instruction_suggestion.dismissed": "Instruction suggestion dismissed",
   "tool_instruction_suggestion.accepted": "Instruction suggestion accepted",
+  "tool_instruction_suggestion.rejected": "Instruction suggestion rejected",
   "grant.requested": "Access requested",
+  "grant.request_rejected": "Access request rejected",
   "grant.requested_from_suggestion": "Access request created from suggestion",
   "grant.assigned": "Access assigned",
   "grant.approved": "Access approved",
   "grant.denied": "Access denied",
   "grant.revoked": "Access revoked",
   "credential.vended": "Credential fetched",
+  "credential.refused": "Credential fetch refused",
   "otp.vended": "OTP code generated",
+  "otp.refused": "OTP code refused",
 };
 
 export function getActionLabel(action: string): string {
