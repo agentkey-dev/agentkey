@@ -245,11 +245,19 @@ export function parseLoginCredential(
   return null;
 }
 
+const JSON_PARSED_AUTH_TYPES = new Set([
+  "oauth_token",
+  "login",
+  "email_otp",
+  "json_bundle",
+  "service_account",
+]);
+
 export function formatVendedCredentialValue(
   authType: string,
   rawCredential: string,
 ): string | Record<string, unknown> {
-  if (authType === "oauth_token" || authType === "login") {
+  if (JSON_PARSED_AUTH_TYPES.has(authType)) {
     try {
       const parsed: unknown = JSON.parse(rawCredential);
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {

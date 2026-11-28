@@ -42,7 +42,7 @@ export async function GET(
       agentContext.agentId,
       toolId,
       agentContext.agentName,
-      getRequestMetadata(request),
+      getRequestMetadata(request, agentContext.keyLabel),
     );
 
     return withAgentCors(

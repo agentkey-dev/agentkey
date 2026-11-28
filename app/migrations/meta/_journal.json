@@ -15,6 +15,13 @@
       "when": 1793002651340,
       "tag": "0001_nasty_lightspeed",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795860494305,
+      "tag": "0002_public_phalanx",
+      "breakpoints": true
     }
   ]
 }

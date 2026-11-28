@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  stewardScopeValues,
+  toolAuthTypeEnum,
+  toolRotationPolicyEnum,
+} from "@/lib/db/schema";
 import { AppError } from "@/lib/http";
 import { normalizeToolUrl } from "@/lib/tool-branding";
 import { parseTotpSecretInput } from "@/lib/totp";
@@ -50,6 +55,17 @@ export const updateAgentSchema = z.object({
 
 export const TOOL_INSTRUCTIONS_MAX_LENGTH = 16000;
 
+export const toolAuthMetadataSchema = z
+  .object({
+    headerFormat: z.string().trim().max(120).nullable().optional(),
+    secondFactor: z
+      .enum(["none", "totp", "email_otp", "hardware_mfa"])
+      .nullable()
+      .optional(),
+    inboxAlias: z.string().trim().max(160).nullable().optional(),
+  })
+  .strict();
+
 export const createToolSchema = z
   .object({
     name: z.string().trim().min(2).max(120),
@@ -63,7 +79,9 @@ export const createToolSchema = z
         (value) => value === undefined || value === "" || !!normalizeToolUrl(value),
         "Enter a valid HTTP or HTTPS URL.",
       ),
-    authType: z.enum(["api_key", "oauth_token", "bot_token", "login", "other"]),
+    authType: z.enum(toolAuthTypeEnum.enumValues),
+    rotationPolicy: z.enum(toolRotationPolicyEnum.enumValues).optional(),
+    authMetadata: toolAuthMetadataSchema.nullable().optional(),
     credentialMode: z.enum(["shared", "per_agent"]),
     credential: z.string().trim().optional(),
     totpSecret: z.string().trim().max(500).optional(),
@@ -111,15 +129,16 @@ export const updateToolSchema = z
         (value) => value === undefined || value === "" || !!normalizeToolUrl(value),
         "Enter a valid HTTP or HTTPS URL.",
       ),
-    authType: z
-      .enum(["api_key", "oauth_token", "bot_token", "login", "other"])
-      .optional(),
+    authType: z.enum(toolAuthTypeEnum.enumValues).optional(),
+    rotationPolicy: z.enum(toolRotationPolicyEnum.enumValues).optional(),
+    authMetadata: toolAuthMetadataSchema.nullable().optional(),
     credential: z.string().trim().optional(),
     totpSecret: z.string().trim().max(500).optional(),
     clearTotpSecret: z.boolean().optional(),
     instructions: z.string().trim().max(TOOL_INSTRUCTIONS_MAX_LENGTH).optional(),
     credentialExpiresAt: z.string().datetime().nullable().optional(),
     acceptedInstructionSuggestionId: z.string().uuid().optional(),
+    acceptedInstructionSuggestionIds: z.array(z.string().uuid()).max(50).optional(),
     restoreInstructionVersionId: z.string().uuid().optional(),
   })
   .superRefine((value, ctx) => {
@@ -190,6 +209,71 @@ export const notificationSettingsSchema = z.object({
   discordWebhook: z.string().trim().optional(),
   clearSlack: z.boolean().optional(),
   clearDiscord: z.boolean().optional(),
+  stewardManaged: z.boolean().optional(),
+});
+
+export const createStewardKeySchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  scopes: z
+    .array(z.enum(stewardScopeValues))
+    .min(1)
+    .max(12)
+    .default(["*"]),
+});
+
+export const createAgentSubKeySchema = z.object({
+  label: z
+    .string()
+    .trim()
+    .min(2)
+    .max(64)
+    .regex(
+      /^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/,
+      "Sub-key labels may only contain letters, digits, dots, colons, underscores, and hyphens.",
+    ),
+});
+
+export const batchInboxOperationSchema = z.discriminatedUnion("action", [
+  z
+    .object({
+      action: z.literal("approve_request"),
+      requestId: z.string().uuid(),
+      credential: z.string().trim().optional(),
+      totpSecret: z.string().trim().max(500).optional(),
+    })
+    .superRefine((val, ctx) => validateOptionalTotpSecret(val.totpSecret, ctx)),
+  z.object({
+    action: z.literal("deny_request"),
+    requestId: z.string().uuid(),
+    reason: z.string().trim().max(500).optional(),
+  }),
+  z.object({
+    action: z.literal("dismiss_tool_suggestion"),
+    suggestionId: z.string().uuid(),
+  }),
+  z.object({
+    action: z.literal("dismiss_instruction_suggestion"),
+    suggestionId: z.string().uuid(),
+    reason: z.string().trim().min(5).max(500),
+  }),
+  z
+    .object({
+      action: z.literal("assign_tool"),
+      agentId: z.string().uuid(),
+      toolId: z.string().uuid(),
+      credential: z.string().trim().optional(),
+      totpSecret: z.string().trim().max(500).optional(),
+    })
+    .superRefine((val, ctx) => validateOptionalTotpSecret(val.totpSecret, ctx)),
+]);
+
+export const batchInboxSchema = z.object({
+  operations: z.array(batchInboxOperationSchema).min(1).max(100),
+});
+
+export const stewardRadarQuerySchema = z.object({
+  hours: z.coerce.number().int().min(1).max(720).default(24),
+  defaultAgentId: z.string().uuid().optional(),
 });
 
 export const auditFiltersSchema = z.object({

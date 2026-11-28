@@ -1,7 +1,13 @@
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { z } from "zod";
 
-import type { ToolAuthType, ToolCredentialMode } from "@/lib/db/schema";
+import {
+  toolAuthTypeEnum,
+  toolRotationPolicyEnum,
+  type ToolAuthType,
+  type ToolCredentialMode,
+  type ToolRotationPolicy,
+} from "@/lib/db/schema";
 import { AppError } from "@/lib/http";
 import { normalizeToolUrl } from "@/lib/tool-branding";
 
@@ -34,7 +40,8 @@ const importedToolSchema = z
         (value) => value === undefined || value === "" || !!normalizeToolUrl(value),
         "Enter a valid HTTP or HTTPS URL.",
       ),
-    authType: z.enum(["api_key", "oauth_token", "bot_token", "login", "other"]),
+    authType: z.enum(toolAuthTypeEnum.enumValues),
+    rotationPolicy: z.enum(toolRotationPolicyEnum.enumValues).optional(),
     credentialMode: z.enum(["shared", "per_agent"]),
     instructions: z.string().trim().max(16000).default(""),
     credentialConfigured: z.boolean().optional(),
@@ -46,6 +53,7 @@ const importedToolSchema = z
     description: value.description,
     url: normalizeToolUrl(value.url) ?? null,
     authType: value.authType,
+    ...(value.rotationPolicy ? { rotationPolicy: value.rotationPolicy } : {}),
     credentialMode: value.credentialMode,
     instructions: value.instructions,
   }));
@@ -58,6 +66,7 @@ export type ExportedToolConfig = {
   description: string;
   url: string | null;
   authType: ToolAuthType;
+  rotationPolicy?: ToolRotationPolicy;
   credentialMode: ToolCredentialMode;
   instructions: string;
   credentialConfigured: boolean;

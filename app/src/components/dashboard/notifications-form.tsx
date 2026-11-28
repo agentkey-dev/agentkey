@@ -10,6 +10,7 @@ type NotificationSettings = {
   slackWebhookPreview: string | null;
   discordConfigured: boolean;
   discordWebhookPreview: string | null;
+  stewardManaged?: boolean;
   lastSlackDeliveryStatus: "success" | "failed" | null;
   lastSlackDeliveryAt: string | Date | null;
   lastSlackError: string | null;
@@ -110,6 +111,7 @@ export function NotificationsForm({
             discordWebhook: String(formData.get("discordWebhook") ?? "").trim(),
             clearSlack: formData.get("clearSlack") === "on",
             clearDiscord: formData.get("clearDiscord") === "on",
+            stewardManaged: formData.get("stewardManaged") === "on",
           };
 
           setError(null);
@@ -135,6 +137,31 @@ export function NotificationsForm({
           });
         }}
       >
+        <section className="grid gap-3 border border-white/10 bg-surface p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-semibold text-on-surface">
+                Steward mode
+              </h3>
+              <p className="text-sm text-on-surface-variant">
+                Suppress real-time Slack and Discord pings when a scheduled steward
+                agent triages requests and suggestions asynchronously.
+              </p>
+            </div>
+            <span className="text-xs uppercase tracking-[0.2em] text-primary">
+              Autonomous triage
+            </span>
+          </div>
+          <label className="flex items-center gap-2 text-sm text-on-surface-variant">
+            <input
+              name="stewardManaged"
+              type="checkbox"
+              defaultChecked={Boolean(settings.stewardManaged)}
+            />
+            Suppress real-time webhook notifications (steward-managed)
+          </label>
+        </section>
+
         <section className="grid gap-4 border border-white/10 bg-surface p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>

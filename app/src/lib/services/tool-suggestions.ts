@@ -20,6 +20,7 @@ import { AppError } from "@/lib/http";
 type Actor = {
   actorId: string;
   actorEmail: string;
+  actorType?: "human" | "steward";
 };
 
 type DbExecutor = DbScope;
@@ -553,7 +554,7 @@ export async function dismissToolSuggestion(
 
   await appendAuditLog({
     organizationId,
-    actorType: "human",
+    actorType: actor.actorType ?? "human",
     actorId: actor.actorId,
     actorLabel: actor.actorEmail,
     action: "tool_suggestion.dismissed",
@@ -714,7 +715,7 @@ async function seedPendingGrantsFromSuggestions(
     await appendAuditLog(
       {
         organizationId: input.organizationId,
-        actorType: "human",
+        actorType: input.actor.actorType ?? "human",
         actorId: input.actor.actorId,
         actorLabel: input.actor.actorEmail,
         action: "grant.requested_from_suggestion",
@@ -806,7 +807,7 @@ export async function resolveMatchingToolSuggestionsForTool(
     await appendAuditLog(
       {
         organizationId: input.organizationId,
-        actorType: "human",
+        actorType: input.actor.actorType ?? "human",
         actorId: input.actor.actorId,
         actorLabel: input.actor.actorEmail,
         action,

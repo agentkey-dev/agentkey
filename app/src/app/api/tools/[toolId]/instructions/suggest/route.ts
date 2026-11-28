@@ -52,7 +52,7 @@ export async function POST(
       parsed,
       agentContext.agentName,
       getAppOrigin(),
-      getRequestMetadata(request),
+      getRequestMetadata(request, agentContext.keyLabel),
     );
 
     if (result.outcome === "dismissed") {

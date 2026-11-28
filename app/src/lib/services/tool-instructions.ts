@@ -17,6 +17,7 @@ import { AppError } from "@/lib/http";
 type Actor = {
   actorId: string;
   actorEmail: string;
+  actorType?: "human" | "steward";
 };
 
 type DbExecutor = DbScope;
@@ -348,7 +349,7 @@ export async function dismissToolInstructionSuggestion(
 
   await appendAuditLog({
     organizationId,
-    actorType: "human",
+    actorType: actor.actorType ?? "human",
     actorId: actor.actorId,
     actorLabel: actor.actorEmail,
     action: "tool_instruction_suggestion.dismissed",

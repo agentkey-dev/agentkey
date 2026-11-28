@@ -31,9 +31,35 @@ export const toolAuthTypeEnum = enumValues([
   "oauth_token",
   "bot_token",
   "login",
+  "email_otp",
+  "json_bundle",
+  "service_account",
+  "connection_uri",
   "other",
 ] as const);
+export const toolRotationPolicyEnum = enumValues([
+  "periodic",
+  "non_expiring",
+] as const);
 export const toolCredentialModeEnum = enumValues(["shared", "per_agent"] as const);
+export const stewardKeyStatusEnum = enumValues(["active", "revoked"] as const);
+export const agentKeyStatusEnum = enumValues(["active", "revoked"] as const);
+export const stewardScopeValues = [
+  "steward:read",
+  "inbox:write",
+  "guides:write",
+  "grants:write",
+  "tools:write",
+  "agents:write",
+  "notifications:write",
+  "*",
+] as const;
+export type StewardScope = (typeof stewardScopeValues)[number];
+export type ToolAuthMetadata = {
+  headerFormat?: string | null;
+  secondFactor?: "none" | "totp" | "email_otp" | "hardware_mfa" | null;
+  inboxAlias?: string | null;
+};
 export const accessGrantStatusEnum = enumValues([
   "pending",
   "approved",
@@ -60,6 +86,7 @@ export const toolInstructionSuggestionStatusEnum = enumValues([
 export const auditActorTypeEnum = enumValues([
   "agent",
   "human",
+  "steward",
   "system",
 ] as const);
 export const notificationDeliveryStatusEnum = enumValues([
@@ -253,7 +280,13 @@ export const tools = sqliteTable(
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
     url: text("url"),
-    authType: text("auth_type", { enum: toolAuthTypeEnum.enumValues }).notNull(),
+      authType: text("auth_type", { enum: toolAuthTypeEnum.enumValues }).notNull(),
+    rotationPolicy: text("rotation_policy", {
+      enum: toolRotationPolicyEnum.enumValues,
+    })
+      .notNull()
+      .default("periodic"),
+    authMetadata: json<ToolAuthMetadata | null>("auth_metadata"),
     credentialMode: text("credential_mode", {
       enum: toolCredentialModeEnum.enumValues,
     }).notNull(),
@@ -542,6 +575,9 @@ export const organizationNotificationSettings = sqliteTable(
       .references(() => organizations.id, { onDelete: "cascade" }),
     slackWebhookEncrypted: text("slack_webhook_encrypted"),
     discordWebhookEncrypted: text("discord_webhook_encrypted"),
+    stewardManaged: integer("steward_managed", { mode: "boolean" })
+      .notNull()
+      .default(false),
     lastSlackDeliveryStatus: text("last_slack_delivery_status", {
       enum: notificationDeliveryStatusEnum.enumValues,
     }),
@@ -564,12 +600,78 @@ export const organizationNotificationSettings = sqliteTable(
   }),
 );
 
+export const stewardKeys = sqliteTable(
+  "steward_keys",
+  {
+    id: id(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    keyPrefix: text("key_prefix").notNull(),
+    keyHash: text("key_hash").notNull(),
+    scopes: json<StewardScope[]>("scopes").notNull(),
+    status: text("status", { enum: stewardKeyStatusEnum.enumValues })
+      .notNull()
+      .default("active"),
+    lastUsedAt: date("last_used_at"),
+    revokedAt: date("revoked_at"),
+    createdByUserId: text("created_by_user_id").notNull(),
+    createdByEmail: text("created_by_email").notNull(),
+    createdAt: requiredDate("created_at"),
+    updatedAt: requiredDate("updated_at"),
+  },
+  (table) => ({
+    organizationIndex: index("steward_keys_organization_id_idx").on(
+      table.organizationId,
+    ),
+    keyHashIndex: uniqueIndex("steward_keys_key_hash_idx").on(table.keyHash),
+  }),
+);
+
+export const agentKeys = sqliteTable(
+  "agent_keys",
+  {
+    id: id(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    label: text("label").notNull(),
+    keyPrefix: text("key_prefix").notNull(),
+    keyHash: text("key_hash").notNull(),
+    status: text("status", { enum: agentKeyStatusEnum.enumValues })
+      .notNull()
+      .default("active"),
+    lastUsedAt: date("last_used_at"),
+    revokedAt: date("revoked_at"),
+    createdByUserId: text("created_by_user_id").notNull(),
+    createdByEmail: text("created_by_email").notNull(),
+    createdAt: requiredDate("created_at"),
+    updatedAt: requiredDate("updated_at"),
+  },
+  (table) => ({
+    organizationIndex: index("agent_keys_organization_id_idx").on(
+      table.organizationId,
+    ),
+    agentIndex: index("agent_keys_agent_id_idx").on(table.agentId),
+    keyHashIndex: uniqueIndex("agent_keys_key_hash_idx").on(table.keyHash),
+  }),
+);
+
 export const nowSql = sql`(unixepoch() * 1000)`;
 
 export type AgentStatus = (typeof agentStatusEnum.enumValues)[number];
 export type ToolAuthType = (typeof toolAuthTypeEnum.enumValues)[number];
+export type ToolRotationPolicy =
+  (typeof toolRotationPolicyEnum.enumValues)[number];
 export type ToolCredentialMode =
   (typeof toolCredentialModeEnum.enumValues)[number];
+export type StewardKeyStatus =
+  (typeof stewardKeyStatusEnum.enumValues)[number];
+export type AgentKeyStatus = (typeof agentKeyStatusEnum.enumValues)[number];
 export type AccessGrantStatus =
   (typeof accessGrantStatusEnum.enumValues)[number];
 export type ToolSuggestionStatus =

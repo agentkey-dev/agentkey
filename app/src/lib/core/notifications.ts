@@ -8,6 +8,7 @@ export type NotificationSettingsInput = {
   discordWebhook?: string;
   clearSlack?: boolean;
   clearDiscord?: boolean;
+  stewardManaged?: boolean;
 };
 
 export type NotificationMessageInput = {

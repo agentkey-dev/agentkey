@@ -6,6 +6,7 @@ export type RateLimitTier =
   | "credential"
   | "read"
   | "admin"
+  | "stewardAdmin"
   | "preauth"
   | "magicLinkIp"
   | "magicLinkEmail";
@@ -32,6 +33,7 @@ const policies: Record<RateLimitTier, RateLimitPolicy> = {
   credential: { limit: 60, windowMs: 60 * 1000, policy: "60;w=60" },
   read: { limit: 120, windowMs: 60 * 1000, policy: "120;w=60" },
   admin: { limit: 30, windowMs: 60 * 1000, policy: "30;w=60" },
+  stewardAdmin: { limit: 300, windowMs: 60 * 1000, policy: "300;w=60" },
   preauth: { limit: 600, windowMs: 60 * 1000, policy: "600;w=60" },
   magicLinkIp: { limit: 20, windowMs: 15 * 60 * 1000, policy: "20;w=900" },
   magicLinkEmail: { limit: 5, windowMs: 15 * 60 * 1000, policy: "5;w=900" },

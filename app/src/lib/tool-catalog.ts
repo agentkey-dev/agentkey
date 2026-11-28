@@ -1,7 +1,8 @@
-import { tools } from "@/lib/db/schema";
+import { tools, type ToolAuthMetadata, type ToolRotationPolicy } from "@/lib/db/schema";
 
 export type ToolAuthType = (typeof tools.$inferSelect)["authType"];
 export type ToolCredentialMode = (typeof tools.$inferSelect)["credentialMode"];
+export type { ToolAuthMetadata, ToolRotationPolicy };
 export type ToolHealthStatus =
   | "healthy"
   | "attention"
@@ -23,6 +24,8 @@ export type ToolCatalogItem = {
   description: string;
   url: string | null;
   authType: ToolAuthType;
+  rotationPolicy?: ToolRotationPolicy;
+  authMetadata?: ToolAuthMetadata | null;
   credentialMode: ToolCredentialMode;
   totpConfigured?: boolean;
   instructions: string | null;

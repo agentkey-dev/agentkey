@@ -1,4 +1,4 @@
-import { getAdminContext } from "@/lib/auth/admin";
+import { getAdminContext, toAdminActor } from "@/lib/auth/admin";
 import {
   ADMIN_JSON_BODY_LIMIT,
   handleRouteError,
@@ -12,9 +12,9 @@ import {
 } from "@/lib/services/notifications";
 import { notificationSettingsSchema } from "@/lib/validation";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const context = await getAdminContext();
+    const context = await getAdminContext(request, "steward:read");
 
     if (context.kind === "signed-out") {
       return jsonError("Authentication required.", 401);
@@ -34,7 +34,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const context = await getAdminContext();
+    const context = await getAdminContext(request, "notifications:write");
 
     if (context.kind === "signed-out") {
       return jsonError("Authentication required.", 401);
@@ -52,10 +52,7 @@ export async function POST(request: Request) {
     const settings = await upsertNotificationSettings(
       context.organization.id,
       parsed,
-      {
-        actorId: context.userId,
-        actorEmail: context.userEmail,
-      },
+      toAdminActor(context),
     );
 
     return jsonData(settings);

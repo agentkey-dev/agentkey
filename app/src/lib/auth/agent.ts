@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { hashAgentApiKey } from "@/lib/agent-keys";
 import { appendAuditLog } from "@/lib/audit";
 import { getDb } from "@/lib/db/client";
-import { agents } from "@/lib/db/schema";
+import { agentKeys, agents } from "@/lib/db/schema";
 import { AppError, getClientIp } from "@/lib/http";
 import { enforceRateLimit } from "@/lib/ratelimit";
 
@@ -48,9 +48,41 @@ export async function requireAgentRequestContext(request: Request) {
   const apiKeyHash = hashAgentApiKey(apiKey);
   const db = getDb();
 
-  const agent = await db.query.agents.findFirst({
+  let agent = await db.query.agents.findFirst({
     where: eq(agents.apiKeyHash, apiKeyHash),
   });
+  let subKeyId: string | null = null;
+  let subKeyLabel: string | null = null;
+
+  if (!agent && db.query.agentKeys?.findFirst) {
+    const subKey = await db.query.agentKeys.findFirst({
+      where: eq(agentKeys.keyHash, apiKeyHash),
+    });
+
+    if (subKey) {
+      if (subKey.status !== "active" || subKey.revokedAt) {
+        logFailedAuth("revoked_sub_key", request);
+        throw new AppError(
+          "This agent sub-key has been revoked.",
+          401,
+          "Ask your admin or steward for an active agent sub-key.",
+        );
+      }
+
+      agent = await db.query.agents.findFirst({
+        where: eq(agents.id, subKey.agentId),
+      });
+      subKeyId = subKey.id;
+      subKeyLabel = subKey.label;
+
+      if (agent && "update" in db && typeof db.update === "function") {
+        db.update(agentKeys)
+          .set({ lastUsedAt: new Date(), updatedAt: new Date() })
+          .where(eq(agentKeys.id, subKey.id))
+          .catch(() => {});
+      }
+    }
+  }
 
   if (!agent) {
     logFailedAuth("invalid_api_key", request);
@@ -70,6 +102,7 @@ export async function requireAgentRequestContext(request: Request) {
       action: "auth.rejected_suspended",
       targetType: "agent",
       targetId: agent.id,
+      ...(subKeyLabel ? { metadata: { keyLabel: subKeyLabel } } : {}),
     }).catch(() => {});
 
     throw new AppError(
@@ -85,5 +118,7 @@ export async function requireAgentRequestContext(request: Request) {
     agentDescription: agent.description,
     organizationId: agent.organizationId,
     createdAt: agent.createdAt,
+    agentKeyId: subKeyId,
+    keyLabel: subKeyLabel,
   };
 }

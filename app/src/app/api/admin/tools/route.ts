@@ -1,4 +1,4 @@
-import { getAdminContext } from "@/lib/auth/admin";
+import { getAdminContext, toAdminActor } from "@/lib/auth/admin";
 import {
   ADMIN_JSON_BODY_LIMIT,
   handleRouteError,
@@ -10,9 +10,9 @@ import { enforceRateLimit } from "@/lib/ratelimit";
 import { createToolSchema } from "@/lib/validation";
 import { createTool, listTools } from "@/lib/services/admin";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const context = await getAdminContext();
+    const context = await getAdminContext(request, "steward:read");
 
     if (context.kind === "signed-out") {
       return jsonError("Authentication required.", 401);
@@ -32,7 +32,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const context = await getAdminContext();
+    const context = await getAdminContext(request, "tools:write");
 
     if (context.kind === "signed-out") {
       return jsonError("Authentication required.", 401);
@@ -42,7 +42,7 @@ export async function POST(request: Request) {
       return jsonError("Select or create an organization first.", 409);
     }
 
-    await enforceRateLimit(context.userId, "admin");
+    await enforceRateLimit(context.userId, context.rateLimitTier);
 
     const parsed = await readJsonBody(
       request,
@@ -52,10 +52,7 @@ export async function POST(request: Request) {
     const created = await createTool(
       context.organization.id,
       parsed,
-      {
-        actorId: context.userId,
-        actorEmail: context.userEmail,
-      },
+      toAdminActor(context),
     );
 
     return jsonData(created, 201);

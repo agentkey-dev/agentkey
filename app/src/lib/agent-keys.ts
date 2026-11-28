@@ -4,6 +4,14 @@ export function generateAgentApiKey() {
   return `sk_agent_${randomBytes(24).toString("base64url")}`;
 }
 
+export function generateStewardApiKey() {
+  return `sk_steward_${randomBytes(24).toString("base64url")}`;
+}
+
+export function getApiKeyPrefix(apiKey: string, length = 16) {
+  return apiKey.slice(0, length);
+}
+
 export function hashAgentApiKey(apiKey: string) {
   return createHash("sha256").update(apiKey).digest("hex");
 }

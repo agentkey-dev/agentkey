@@ -228,8 +228,12 @@ export function ToolUpdateForm({
           >
             <option value="api_key">API key</option>
             <option value="login">Login (username + password)</option>
+            <option value="email_otp">Passwordless (email OTP)</option>
             <option value="oauth_token">OAuth token</option>
             <option value="bot_token">Bot token</option>
+            <option value="json_bundle">JSON bundle</option>
+            <option value="service_account">Service account JSON</option>
+            <option value="connection_uri">Connection URI</option>
             <option value="other">Other</option>
           </select>
         </label>
@@ -406,7 +410,11 @@ export function ToolUpdateForm({
           ) : (
             <div className="grid gap-1.5 text-sm text-on-surface-variant">
               <label htmlFor={`credential-${tool.id}`}>Rotate shared credential</label>
-              {authType === "oauth_token" || authType === "other" ? (
+              {authType === "oauth_token" ||
+              authType === "email_otp" ||
+              authType === "json_bundle" ||
+              authType === "service_account" ||
+              authType === "other" ? (
                 <CredentialTextarea
                   id={`credential-${tool.id}`}
                   aria-label="Rotate shared credential"

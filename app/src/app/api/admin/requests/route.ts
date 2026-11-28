@@ -2,9 +2,9 @@ import { getAdminContext } from "@/lib/auth/admin";
 import { handleRouteError, jsonData, jsonError } from "@/lib/http";
 import { listPendingRequests } from "@/lib/services/admin";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const context = await getAdminContext();
+    const context = await getAdminContext(request, "steward:read");
 
     if (context.kind === "signed-out") {
       return jsonError("Authentication required.", 401);

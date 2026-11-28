@@ -50,7 +50,7 @@ export async function POST(
       parsed.reason,
       agentContext.agentName,
       getAppOrigin(),
-      getRequestMetadata(request),
+      getRequestMetadata(request, agentContext.keyLabel),
     );
 
     return withAgentCors(

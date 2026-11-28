@@ -70,8 +70,13 @@ import { normalizeTotpSecretForStorage } from "@/lib/totp";
 type Actor = {
   actorId: string;
   actorEmail: string;
+  actorType?: "human" | "steward";
 };
 type DbExecutor = DbScope;
+
+function resolveActorType(actor: Actor): "human" | "steward" {
+  return actor.actorType ?? "human";
+}
 
 const ACCESS_HISTORY_ACTIONS = [
   "grant.requested",
@@ -152,7 +157,9 @@ type ToolHealthInput = Pick<
   | "credentialEncrypted"
   | "credentialLastRotatedAt"
   | "credentialExpiresAt"
->;
+> & {
+  rotationPolicy?: typeof tools.$inferSelect.rotationPolicy | null;
+};
 
 function getWholeDayDiff(target: Date, now: Date) {
   const startOfNow = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -196,6 +203,7 @@ export function getToolHealthStatus(
   }
 
   if (
+    tool.rotationPolicy !== "non_expiring" &&
     tool.credentialLastRotatedAt &&
     getDaysSince(tool.credentialLastRotatedAt, now) > STALE_ROTATION_DAYS
   ) {
@@ -216,6 +224,8 @@ function toToolCatalogItem(
     description: tool.description,
     url: tool.url,
     authType: tool.authType,
+    rotationPolicy: tool.rotationPolicy ?? "periodic",
+    authMetadata: tool.authMetadata ?? null,
     credentialMode: tool.credentialMode,
     totpConfigured: Boolean(tool.totpSecretEncrypted),
     instructions: tool.instructions,
@@ -1055,7 +1065,7 @@ async function assignToolToAgentInDb(
   await appendAuditLog(
     {
       organizationId,
-      actorType: "human",
+      actorType: resolveActorType(actor),
       actorId: actor.actorId,
       actorLabel: actor.actorEmail,
       action:
@@ -1189,7 +1199,7 @@ export async function revokeAgentToolAccess(
 
   await appendAuditLog({
     organizationId,
-    actorType: "human",
+    actorType: resolveActorType(actor),
     actorId: actor.actorId,
     actorLabel: actor.actorEmail,
     action: "grant.revoked",
@@ -1231,6 +1241,8 @@ async function createToolInDb(
     description: string;
     url?: string;
     authType: typeof tools.$inferInsert.authType;
+    rotationPolicy?: typeof tools.$inferInsert.rotationPolicy;
+    authMetadata?: typeof tools.$inferInsert.authMetadata;
     credentialMode: ToolCredentialMode;
     credential?: string;
     totpSecret?: string;
@@ -1259,6 +1271,8 @@ async function createToolInDb(
       description: input.description,
       url: normalizeToolUrl(input.url) ?? null,
       authType: input.authType,
+      rotationPolicy: input.rotationPolicy ?? "periodic",
+      authMetadata: input.authMetadata ?? null,
       credentialMode: input.credentialMode,
       credentialEncrypted: sharedCredential ? encryptSecret(sharedCredential) : null,
       totpSecretEncrypted:
@@ -1284,7 +1298,7 @@ async function createToolInDb(
   await appendAuditLog(
     {
       organizationId,
-      actorType: "human",
+      actorType: resolveActorType(actor),
       actorId: actor.actorId,
       actorLabel: actor.actorEmail,
       action: "tool.instructions.version_created",
@@ -1312,7 +1326,7 @@ async function createToolInDb(
     await appendAuditLog(
       {
         organizationId,
-        actorType: "human",
+        actorType: resolveActorType(actor),
         actorId: actor.actorId,
         actorLabel: actor.actorEmail,
         action: "tool.created",
@@ -1360,6 +1374,8 @@ export async function createTool(
     description: string;
     url?: string;
     authType: typeof tools.$inferInsert.authType;
+    rotationPolicy?: typeof tools.$inferInsert.rotationPolicy;
+    authMetadata?: typeof tools.$inferInsert.authMetadata;
     credentialMode: ToolCredentialMode;
     credential?: string;
     totpSecret?: string;
@@ -1386,12 +1402,15 @@ export async function updateTool(
     description?: string;
     url?: string;
     authType?: typeof tools.$inferInsert.authType;
+    rotationPolicy?: typeof tools.$inferInsert.rotationPolicy;
+    authMetadata?: typeof tools.$inferInsert.authMetadata;
     credential?: string;
     totpSecret?: string;
     clearTotpSecret?: boolean;
     instructions?: string;
     credentialExpiresAt?: string | null;
     acceptedInstructionSuggestionId?: string;
+    acceptedInstructionSuggestionIds?: string[];
     restoreInstructionVersionId?: string;
   },
   actor: Actor,
@@ -1456,28 +1475,39 @@ export async function updateTool(
       throw new AppError("Instruction version not found.", 404);
     }
 
-    const acceptedSuggestion = input.acceptedInstructionSuggestionId
-      ? await tx.query.toolInstructionSuggestions.findFirst({
-          where: and(
-            eq(toolInstructionSuggestions.organizationId, organizationId),
-            eq(toolInstructionSuggestions.toolId, toolId),
-            eq(
-              toolInstructionSuggestions.id,
-              input.acceptedInstructionSuggestionId,
-            ),
-          ),
-        })
-      : null;
+    const requestedAcceptIds = [
+      ...new Set(
+        [
+          ...(input.acceptedInstructionSuggestionId
+            ? [input.acceptedInstructionSuggestionId]
+            : []),
+          ...(input.acceptedInstructionSuggestionIds ?? []),
+        ].filter(Boolean),
+      ),
+    ];
 
-    if (input.acceptedInstructionSuggestionId && !acceptedSuggestion) {
-      throw new AppError("Instruction suggestion not found.", 404);
-    }
+    const acceptedSuggestions: Array<typeof toolInstructionSuggestions.$inferSelect> = [];
+    for (const suggestionId of requestedAcceptIds) {
+      const suggestion = await tx.query.toolInstructionSuggestions.findFirst({
+        where: and(
+          eq(toolInstructionSuggestions.organizationId, organizationId),
+          eq(toolInstructionSuggestions.toolId, toolId),
+          eq(toolInstructionSuggestions.id, suggestionId),
+        ),
+      });
 
-    if (acceptedSuggestion && acceptedSuggestion.status !== "pending") {
-      throw new AppError(
-        "This instruction suggestion is no longer pending.",
-        409,
-      );
+      if (!suggestion) {
+        throw new AppError("Instruction suggestion not found.", 404);
+      }
+
+      if (suggestion.status !== "pending") {
+        throw new AppError(
+          "This instruction suggestion is no longer pending.",
+          409,
+        );
+      }
+
+      acceptedSuggestions.push(suggestion);
     }
 
     const nextInstructions =
@@ -1488,12 +1518,12 @@ export async function updateTool(
           : input.instructions || null;
     const shouldCreateInstructionVersion =
       restoredVersion !== null ||
-      acceptedSuggestion !== null ||
+      acceptedSuggestions.length > 0 ||
       (nextInstructions ?? "") !== (existing.instructions ?? "");
     const versionSource =
       restoredVersion !== null
         ? "restore"
-        : acceptedSuggestion
+        : acceptedSuggestions.length > 0
           ? "suggestion_accept"
           : "manual";
     const version = shouldCreateInstructionVersion
@@ -1516,6 +1546,12 @@ export async function updateTool(
             ? existing.url
             : normalizeToolUrl(input.url) ?? null,
         authType: input.authType ?? existing.authType,
+        ...(input.rotationPolicy !== undefined
+          ? { rotationPolicy: input.rotationPolicy }
+          : {}),
+        ...(input.authMetadata !== undefined
+          ? { authMetadata: input.authMetadata }
+          : {}),
         instructions: nextInstructions,
         currentInstructionVersionId:
           version?.id ?? existing.currentInstructionVersionId,
@@ -1541,10 +1577,12 @@ export async function updateTool(
       .where(and(eq(tools.id, toolId), eq(tools.organizationId, organizationId)))
       .returning();
 
+    const actorType = resolveActorType(actor);
+
     await appendAuditLog(
       {
         organizationId,
-        actorType: "human",
+        actorType,
         actorId: actor.actorId,
         actorLabel: actor.actorEmail,
         action: "tool.updated",
@@ -1568,7 +1606,7 @@ export async function updateTool(
       await appendAuditLog(
         {
           organizationId,
-          actorType: "human",
+          actorType,
           actorId: actor.actorId,
           actorLabel: actor.actorEmail,
           action: "tool.instructions.version_created",
@@ -1588,7 +1626,7 @@ export async function updateTool(
       await appendAuditLog(
         {
           organizationId,
-          actorType: "human",
+          actorType,
           actorId: actor.actorId,
           actorLabel: actor.actorEmail,
           action: "tool.instructions.restored",
@@ -1604,36 +1642,38 @@ export async function updateTool(
       );
     }
 
-    if (acceptedSuggestion && version) {
-      await tx
-        .update(toolInstructionSuggestions)
-        .set({
-          status: "accepted",
-          acceptedVersionId: version.id,
-          decidedByUserId: actor.actorId,
-          decidedByEmail: actor.actorEmail,
-          decidedAt: new Date(),
-          updatedAt: new Date(),
-        })
-        .where(eq(toolInstructionSuggestions.id, acceptedSuggestion.id));
+    if (acceptedSuggestions.length > 0 && version) {
+      for (const acceptedSuggestion of acceptedSuggestions) {
+        await tx
+          .update(toolInstructionSuggestions)
+          .set({
+            status: "accepted",
+            acceptedVersionId: version.id,
+            decidedByUserId: actor.actorId,
+            decidedByEmail: actor.actorEmail,
+            decidedAt: new Date(),
+            updatedAt: new Date(),
+          })
+          .where(eq(toolInstructionSuggestions.id, acceptedSuggestion.id));
 
-      await appendAuditLog(
-        {
-          organizationId,
-          actorType: "human",
-          actorId: actor.actorId,
-          actorLabel: actor.actorEmail,
-          action: "tool_instruction_suggestion.accepted",
-          targetType: "tool_instruction_suggestion",
-          targetId: acceptedSuggestion.id,
-          metadata: {
-            toolId: updated.id,
-            toolName: updated.name,
-            instructionVersionId: version.id,
+        await appendAuditLog(
+          {
+            organizationId,
+            actorType,
+            actorId: actor.actorId,
+            actorLabel: actor.actorEmail,
+            action: "tool_instruction_suggestion.accepted",
+            targetType: "tool_instruction_suggestion",
+            targetId: acceptedSuggestion.id,
+            metadata: {
+              toolId: updated.id,
+              toolName: updated.name,
+              instructionVersionId: version.id,
+            },
           },
-        },
-        tx,
-      );
+          tx,
+        );
+      }
     }
 
     await resolveMatchingToolSuggestionsForTool(tx, {
@@ -2011,7 +2051,7 @@ export async function approveRequest(
     await appendAuditLog(
       {
         organizationId,
-        actorType: "human",
+        actorType: resolveActorType(actor),
         actorId: actor.actorId,
         actorLabel: actor.actorEmail,
         action: "grant.approved",
@@ -2109,7 +2149,7 @@ export async function denyRequest(
 
   await appendAuditLog({
     organizationId,
-    actorType: "human",
+    actorType: resolveActorType(actor),
     actorId: actor.actorId,
     actorLabel: actor.actorEmail,
     action: "grant.denied",

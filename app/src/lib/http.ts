@@ -33,6 +33,22 @@ export function assertSameOriginMutation(request: Request) {
   }
 }
 
+export function assertAdminMutationOrigin(request: Request) {
+  const authHeader = request.headers.get("authorization");
+  if (authHeader?.startsWith("Bearer ")) {
+    if (request.headers.get("origin")) {
+      throw new AppError(
+        "Cross-origin browser requests are not allowed on bearer-authenticated admin endpoints.",
+        403,
+        "Steward API calls must be made from a CLI or server without a browser Origin header.",
+      );
+    }
+    return;
+  }
+
+  assertSameOriginMutation(request);
+}
+
 export class AppError extends Error {
   status: number;
   hint?: string;
@@ -294,11 +310,21 @@ export function sanitizeCallerContext(value: string | null | undefined) {
   return cleaned || null;
 }
 
-export function getRequestMetadata(request: Request): AgentRequestMetadata {
+export function getRequestMetadata(
+  request: Request,
+  fallbackKeyLabel?: string | null,
+): AgentRequestMetadata {
   const ip = getClientIp(request);
   const userAgentRaw = request.headers.get("user-agent");
   const userAgent = userAgentRaw ? userAgentRaw.slice(0, 256) : null;
-  const caller = sanitizeCallerContext(request.headers.get("x-agentkey-caller"));
+  const headerCaller = sanitizeCallerContext(
+    request.headers.get("x-agentkey-caller"),
+  );
+  const caller =
+    headerCaller ??
+    (fallbackKeyLabel
+      ? sanitizeCallerContext(`key=${fallbackKeyLabel}`)
+      : null);
 
   return caller ? { ip, userAgent, caller } : { ip, userAgent };
 }

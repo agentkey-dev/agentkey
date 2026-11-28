@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { assertNotPrivateIp } from "@/lib/core/notifications";
+import { toolAuthTypeEnum } from "@/lib/db/schema";
 import { AppError } from "@/lib/http";
 import { normalizeToolUrl } from "@/lib/tool-branding";
 
@@ -75,7 +76,7 @@ export function wrapUntrustedToolName(name: string) {
 export function wrapUntrustedGuideMarkdown(markdown: string) {
   return `<untrusted_guide_markdown>\n${escapeUntrustedBlock(markdown)}\n</untrusted_guide_markdown>`;
 }
-const TOOL_AUTH_TYPES = ["api_key", "oauth_token", "bot_token", "login", "other"] as const;
+const TOOL_AUTH_TYPES = toolAuthTypeEnum.enumValues;
 
 export const toolAuthTypeSchema = z.enum(TOOL_AUTH_TYPES);
 

@@ -46,7 +46,7 @@ export async function POST(request: Request) {
       parsed,
       agentContext.agentName,
       getAppOrigin(),
-      getRequestMetadata(request),
+      getRequestMetadata(request, agentContext.keyLabel),
     );
 
     if (result.outcome === "existing_tool") {

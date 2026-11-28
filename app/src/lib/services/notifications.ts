@@ -20,6 +20,7 @@ import {
 type Actor = {
   actorId: string;
   actorEmail: string;
+  actorType?: "human" | "steward";
 };
 
 export async function getNotificationSettings(organizationId: string) {
@@ -41,6 +42,7 @@ export async function getNotificationSettings(organizationId: string) {
         ? decryptSecret(settings.discordWebhookEncrypted)
         : null,
     ),
+    stewardManaged: Boolean(settings?.stewardManaged),
     lastSlackDeliveryStatus: settings?.lastSlackDeliveryStatus ?? null,
     lastSlackDeliveryAt: settings?.lastSlackDeliveryAt ?? null,
     lastSlackError: settings?.lastSlackError ?? null,
@@ -62,6 +64,10 @@ export async function upsertNotificationSettings(
     where: eq(organizationNotificationSettings.organizationId, organizationId),
   });
   const normalized = applyNotificationSettingsInput(input);
+  const nextStewardManaged =
+    input.stewardManaged !== undefined
+      ? input.stewardManaged
+      : Boolean(existing?.stewardManaged);
 
   const values = {
     organizationId,
@@ -75,6 +81,7 @@ export async function upsertNotificationSettings(
       : normalized.discordWebhook
         ? encryptSecret(normalized.discordWebhook)
         : existing?.discordWebhookEncrypted ?? null,
+    stewardManaged: nextStewardManaged,
     updatedByUserId: actor.actorId,
     updatedByEmail: actor.actorEmail,
     updatedAt: new Date(),
@@ -83,7 +90,8 @@ export async function upsertNotificationSettings(
   if (
     !existing &&
     !values.slackWebhookEncrypted &&
-    !values.discordWebhookEncrypted
+    !values.discordWebhookEncrypted &&
+    !values.stewardManaged
   ) {
     return getNotificationSettings(organizationId);
   }
@@ -102,7 +110,7 @@ export async function upsertNotificationSettings(
 
   await appendAuditLog({
     organizationId,
-    actorType: "human",
+    actorType: actor.actorType ?? "human",
     actorId: actor.actorId,
     actorLabel: actor.actorEmail,
     action: "notification.settings.updated",
@@ -115,6 +123,7 @@ export async function upsertNotificationSettings(
       discordConfigured:
         !normalized.clearDiscord &&
         Boolean(normalized.discordWebhook || existing?.discordWebhookEncrypted),
+      stewardManaged: nextStewardManaged,
     },
   });
 
@@ -142,7 +151,7 @@ export async function notifyAccessRequestCreated(input: {
     }),
   ]);
 
-  if (!organization || !settings) {
+  if (!organization || !settings || settings.stewardManaged) {
     return;
   }
 
@@ -239,7 +248,7 @@ export async function notifyToolSuggestionCreated(input: {
     }),
   ]);
 
-  if (!organization || !settings) {
+  if (!organization || !settings || settings.stewardManaged) {
     return;
   }
 
@@ -337,7 +346,7 @@ export async function notifyInstructionSuggestionCreated(input: {
     }),
   ]);
 
-  if (!organization || !settings) {
+  if (!organization || !settings || settings.stewardManaged) {
     return;
   }
 

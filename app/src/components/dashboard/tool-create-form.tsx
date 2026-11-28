@@ -656,8 +656,12 @@ export function ToolCreateForm({
                   [
                     ["api_key", "API key"],
                     ["login", "Login + 2FA"],
+                    ["email_otp", "Email OTP"],
                     ["oauth_token", "OAuth"],
                     ["bot_token", "Bot token"],
+                    ["json_bundle", "JSON"],
+                    ["service_account", "Service acct"],
+                    ["connection_uri", "URI"],
                     ["other", "Other"],
                   ] as const
                 ).map(([type, label]) => (
@@ -716,7 +720,11 @@ export function ToolCreateForm({
                   />
                 </label>
               </div>
-            ) : (form.authType === "oauth_token" || form.authType === "other") ? (
+            ) : (form.authType === "oauth_token" ||
+              form.authType === "email_otp" ||
+              form.authType === "json_bundle" ||
+              form.authType === "service_account" ||
+              form.authType === "other") ? (
               <CredentialTextarea
                 required
                 rows={4}

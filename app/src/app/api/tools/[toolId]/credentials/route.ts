@@ -43,7 +43,7 @@ export async function GET(
       agentContext.agentId,
       toolId,
       agentContext.agentName,
-      getRequestMetadata(request),
+      getRequestMetadata(request, agentContext.keyLabel),
     );
 
     const credentialValue = formatVendedCredentialValue(
@@ -58,6 +58,9 @@ export async function GET(
           tool_id: credential.toolId,
           tool_name: credential.toolName,
           auth_type: credential.authType,
+          ...(credential.authMetadata
+            ? { auth_metadata: credential.authMetadata }
+            : {}),
           credential: credentialValue,
           ...(credential.otp
             ? {

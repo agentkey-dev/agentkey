@@ -375,6 +375,7 @@ export async function getCredentialForAgent(
     toolId: tool.id,
     toolName: tool.name,
     authType: tool.authType,
+    authMetadata: tool.authMetadata ?? null,
     credential,
     otp,
     instructions: tool.instructions ?? "",

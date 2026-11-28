@@ -349,7 +349,11 @@ function PendingRequestLine({
                 placeholder="Password"
               />
             </div>
-          ) : (chip.authType === "oauth_token" || chip.authType === "other") ? (
+          ) : (chip.authType === "oauth_token" ||
+              chip.authType === "json_bundle" ||
+              chip.authType === "service_account" ||
+              chip.authType === "email_otp" ||
+              chip.authType === "other") ? (
             <CredentialTextarea
               value={credential}
               onChange={(event) => setCredential(event.target.value)}
@@ -550,7 +554,11 @@ function ToolToggleRow({
                 placeholder="Password"
               />
             </div>
-          ) : (row.authType === "oauth_token" || row.authType === "other") ? (
+          ) : (row.authType === "oauth_token" ||
+              row.authType === "json_bundle" ||
+              row.authType === "service_account" ||
+              row.authType === "email_otp" ||
+              row.authType === "other") ? (
             <CredentialTextarea
               value={credential}
               onChange={(event) => setCredential(event.target.value)}

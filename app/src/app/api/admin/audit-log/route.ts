@@ -5,7 +5,7 @@ import { auditFiltersSchema } from "@/lib/validation";
 
 export async function GET(request: Request) {
   try {
-    const context = await getAdminContext();
+    const context = await getAdminContext(request, "steward:read");
 
     if (context.kind === "signed-out") {
       return jsonError("Authentication required.", 401);

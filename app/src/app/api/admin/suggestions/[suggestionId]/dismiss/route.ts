@@ -1,6 +1,6 @@
-import { getAdminContext } from "@/lib/auth/admin";
+import { getAdminContext, toAdminActor } from "@/lib/auth/admin";
 import {
-  assertSameOriginMutation,
+  assertAdminMutationOrigin,
   handleRouteError,
   jsonData,
   jsonError,
@@ -14,8 +14,8 @@ export async function POST(
   context: { params: Promise<{ suggestionId: string }> },
 ) {
   try {
-    assertSameOriginMutation(request);
-    const adminContext = await getAdminContext();
+    assertAdminMutationOrigin(request);
+    const adminContext = await getAdminContext(request, "inbox:write");
 
     if (adminContext.kind === "signed-out") {
       return jsonError("Authentication required.", 401);
@@ -25,17 +25,14 @@ export async function POST(
       return jsonError("Select or create an organization first.", 409);
     }
 
-    await enforceRateLimit(adminContext.userId, "admin");
+    await enforceRateLimit(adminContext.userId, adminContext.rateLimitTier);
 
     const { suggestionId } = await context.params;
     assertValidUuid(suggestionId, "Suggestion ID");
     const suggestion = await dismissToolSuggestion(
       adminContext.organization.id,
       suggestionId,
-      {
-        actorId: adminContext.userId,
-        actorEmail: adminContext.userEmail,
-      },
+      toAdminActor(adminContext),
     );
 
     return jsonData(suggestion);
