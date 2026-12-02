@@ -14,6 +14,39 @@ import {
 import { suggestToolInstruction as createToolInstructionSuggestion } from "@/lib/services/tool-instructions";
 import { suggestTool as createToolSuggestion } from "@/lib/services/tool-suggestions";
 import { generateTotpSnapshot } from "@/lib/totp-server";
+import { isUuid } from "@/lib/validation";
+
+async function findToolForAgent(
+  db: ReturnType<typeof getDb>,
+  organizationId: string,
+  toolIdOrKey: string,
+) {
+  if (isUuid(toolIdOrKey)) {
+    const byId = await db.query.tools.findFirst({
+      where: and(
+        eq(tools.id, toolIdOrKey),
+        eq(tools.organizationId, organizationId),
+      ),
+    });
+    if (byId) {
+      return byId;
+    }
+    const lower = toolIdOrKey.toLowerCase();
+    return db.query.tools.findFirst({
+      where: and(
+        eq(tools.configKey, lower),
+        eq(tools.organizationId, organizationId),
+      ),
+    });
+  }
+
+  return db.query.tools.findFirst({
+    where: and(
+      eq(tools.configKey, toolIdOrKey),
+      eq(tools.organizationId, organizationId),
+    ),
+  });
+}
 
 function formatRequestAuditMetadata(requestMetadata?: AgentRequestMetadata) {
   return {
@@ -58,6 +91,7 @@ export async function listToolsForAgent(
 
     return {
       id: tool.id,
+      config_key: tool.configKey,
       name: tool.name,
       description: tool.description,
       ...(tool.url ? { url: tool.url } : {}),
@@ -83,9 +117,7 @@ export async function requestAccess(
   requestMetadata?: AgentRequestMetadata,
 ) {
   const db = getDb();
-  const tool = await db.query.tools.findFirst({
-    where: and(eq(tools.id, toolId), eq(tools.organizationId, organizationId)),
-  });
+  const tool = await findToolForAgent(db, organizationId, toolId);
 
   if (!tool) {
     await logBestEffortAgentAudit({
@@ -107,15 +139,17 @@ export async function requestAccess(
     throw new AppError(
       "Tool not found.",
       404,
-      "Check the tool ID. Use GET /api/tools to browse available tools and their IDs.",
+      "Check the tool ID or config_key slug. Use GET /api/tools to browse available tools and their IDs.",
     );
   }
+
+  const resolvedToolId = tool.id;
 
   const existing = await db.query.accessGrants.findFirst({
     where: and(
       eq(accessGrants.organizationId, organizationId),
       eq(accessGrants.agentId, agentId),
-      eq(accessGrants.toolId, toolId),
+      eq(accessGrants.toolId, resolvedToolId),
     ),
   });
 
@@ -129,10 +163,10 @@ export async function requestAccess(
       actorLabel: agentName,
       action: "grant.request_rejected",
       targetType: "tool",
-      targetId: toolId,
+      targetId: resolvedToolId,
       metadata: {
         agentId,
-        toolId,
+        toolId: resolvedToolId,
         toolName: tool.name,
         reason: existing?.status === "approved" ? "already_approved" : "already_pending",
         ...formatRequestAuditMetadata(requestMetadata),
@@ -169,7 +203,7 @@ export async function requestAccess(
       .values({
         organizationId,
         agentId,
-        toolId,
+        toolId: resolvedToolId,
         status: "pending",
         reason,
         requestedAt,
@@ -190,7 +224,7 @@ export async function requestAccess(
     targetId: grantId,
     metadata: {
       agentId,
-      toolId,
+      toolId: resolvedToolId,
       toolName: tool.name,
       ...(requestMetadata?.caller ? { caller: requestMetadata.caller } : {}),
     },
@@ -202,7 +236,7 @@ export async function requestAccess(
         organizationId,
         agentId,
         agentName,
-        toolId,
+        toolId: resolvedToolId,
         toolName: tool.name,
         reason,
         requestId: grantId,
@@ -225,9 +259,7 @@ export async function getCredentialForAgent(
   requestMetadata?: AgentRequestMetadata,
 ) {
   const db = getDb();
-  const tool = await db.query.tools.findFirst({
-    where: and(eq(tools.id, toolId), eq(tools.organizationId, organizationId)),
-  });
+  const tool = await findToolForAgent(db, organizationId, toolId);
 
   if (!tool) {
     await logBestEffortAgentAudit({
@@ -249,15 +281,17 @@ export async function getCredentialForAgent(
     throw new AppError(
       "Tool not found.",
       404,
-      "Check the tool ID. Use GET /api/tools to browse available tools and their IDs.",
+      "Check the tool ID or config_key slug. Use GET /api/tools to browse available tools and their IDs.",
     );
   }
+
+  const resolvedToolId = tool.id;
 
   const grant = await db.query.accessGrants.findFirst({
     where: and(
       eq(accessGrants.organizationId, organizationId),
       eq(accessGrants.agentId, agentId),
-      eq(accessGrants.toolId, toolId),
+      eq(accessGrants.toolId, resolvedToolId),
     ),
   });
 
@@ -281,10 +315,10 @@ export async function getCredentialForAgent(
       actorLabel: agentName,
       action: "credential.refused",
       targetType: "tool",
-      targetId: toolId,
+      targetId: resolvedToolId,
       metadata: {
         agentId,
-        toolId,
+        toolId: resolvedToolId,
         toolName: tool.name,
         reason: refusalReason,
         ...formatRequestAuditMetadata(requestMetadata),
@@ -306,10 +340,10 @@ export async function getCredentialForAgent(
       actorLabel: agentName,
       action: "credential.refused",
       targetType: "tool",
-      targetId: toolId,
+      targetId: resolvedToolId,
       metadata: {
         agentId,
-        toolId,
+        toolId: resolvedToolId,
         toolName: tool.name,
         reason: "credential_not_configured",
         ...formatRequestAuditMetadata(requestMetadata),
@@ -330,10 +364,10 @@ export async function getCredentialForAgent(
       actorLabel: agentName,
       action: "credential.refused",
       targetType: "tool",
-      targetId: toolId,
+      targetId: resolvedToolId,
       metadata: {
         agentId,
-        toolId,
+        toolId: resolvedToolId,
         toolName: tool.name,
         reason: "credential_expired",
         ...formatRequestAuditMetadata(requestMetadata),
@@ -362,10 +396,10 @@ export async function getCredentialForAgent(
     actorLabel: agentName,
     action: "credential.vended",
     targetType: "tool",
-    targetId: toolId,
+    targetId: resolvedToolId,
     metadata: {
       agentId,
-      toolId,
+      toolId: resolvedToolId,
       toolName: tool.name,
       ...formatRequestAuditMetadata(requestMetadata),
     },
@@ -373,6 +407,7 @@ export async function getCredentialForAgent(
 
   return {
     toolId: tool.id,
+    configKey: tool.configKey,
     toolName: tool.name,
     authType: tool.authType,
     authMetadata: tool.authMetadata ?? null,
@@ -390,9 +425,7 @@ export async function getOtpForAgent(
   requestMetadata?: AgentRequestMetadata,
 ) {
   const db = getDb();
-  const tool = await db.query.tools.findFirst({
-    where: and(eq(tools.id, toolId), eq(tools.organizationId, organizationId)),
-  });
+  const tool = await findToolForAgent(db, organizationId, toolId);
 
   if (!tool) {
     await logBestEffortAgentAudit({
@@ -414,15 +447,17 @@ export async function getOtpForAgent(
     throw new AppError(
       "Tool not found.",
       404,
-      "Check the tool ID. Use GET /api/tools to browse available tools and their IDs.",
+      "Check the tool ID or config_key slug. Use GET /api/tools to browse available tools and their IDs.",
     );
   }
+
+  const resolvedToolId = tool.id;
 
   const grant = await db.query.accessGrants.findFirst({
     where: and(
       eq(accessGrants.organizationId, organizationId),
       eq(accessGrants.agentId, agentId),
-      eq(accessGrants.toolId, toolId),
+      eq(accessGrants.toolId, resolvedToolId),
     ),
   });
 
@@ -446,10 +481,10 @@ export async function getOtpForAgent(
       actorLabel: agentName,
       action: "otp.refused",
       targetType: "tool",
-      targetId: toolId,
+      targetId: resolvedToolId,
       metadata: {
         agentId,
-        toolId,
+        toolId: resolvedToolId,
         toolName: tool.name,
         reason: refusalReason,
         ...formatRequestAuditMetadata(requestMetadata),
@@ -470,10 +505,10 @@ export async function getOtpForAgent(
       actorLabel: agentName,
       action: "otp.refused",
       targetType: "tool",
-      targetId: toolId,
+      targetId: resolvedToolId,
       metadata: {
         agentId,
-        toolId,
+        toolId: resolvedToolId,
         toolName: tool.name,
         reason: "credential_expired",
         ...formatRequestAuditMetadata(requestMetadata),
@@ -499,10 +534,10 @@ export async function getOtpForAgent(
       actorLabel: agentName,
       action: "otp.refused",
       targetType: "tool",
-      targetId: toolId,
+      targetId: resolvedToolId,
       metadata: {
         agentId,
-        toolId,
+        toolId: resolvedToolId,
         toolName: tool.name,
         reason: "totp_not_configured",
         ...formatRequestAuditMetadata(requestMetadata),
@@ -524,10 +559,10 @@ export async function getOtpForAgent(
     actorLabel: agentName,
     action: "otp.vended",
     targetType: "tool",
-    targetId: toolId,
+    targetId: resolvedToolId,
     metadata: {
       agentId,
-      toolId,
+      toolId: resolvedToolId,
       toolName: tool.name,
       ...formatRequestAuditMetadata(requestMetadata),
     },
@@ -535,6 +570,7 @@ export async function getOtpForAgent(
 
   return {
     toolId: tool.id,
+    configKey: tool.configKey,
     toolName: tool.name,
     otp,
   };
@@ -599,9 +635,7 @@ export async function suggestToolInstruction(
   appOrigin?: string,
   requestMetadata?: AgentRequestMetadata,
 ) {
-  const tool = await getDb().query.tools.findFirst({
-    where: and(eq(tools.id, toolId), eq(tools.organizationId, organizationId)),
-  });
+  const tool = await findToolForAgent(getDb(), organizationId, toolId);
 
   if (!tool) {
     await logBestEffortAgentAudit({
@@ -623,9 +657,11 @@ export async function suggestToolInstruction(
     throw new AppError(
       "Tool not found.",
       404,
-      "Check the tool ID. Use GET /api/tools to browse available tools and their IDs.",
+      "Check the tool ID or config_key slug. Use GET /api/tools to browse available tools and their IDs.",
     );
   }
+
+  const resolvedToolId = tool.id;
 
   let result;
   try {
@@ -633,7 +669,7 @@ export async function suggestToolInstruction(
       organizationId,
       agentId,
       agentName,
-      toolId,
+      toolId: resolvedToolId,
       learned: input.learned,
       why: input.why,
       caller: requestMetadata?.caller ?? null,
@@ -647,10 +683,10 @@ export async function suggestToolInstruction(
         actorLabel: agentName,
         action: "tool_instruction_suggestion.rejected",
         targetType: "tool",
-        targetId: toolId,
+        targetId: resolvedToolId,
         metadata: {
           agentId,
-          toolId,
+          toolId: resolvedToolId,
           toolName: tool.name,
           reason: "grant_not_approved",
           ...formatRequestAuditMetadata(requestMetadata),
@@ -671,7 +707,7 @@ export async function suggestToolInstruction(
       targetId: result.suggestionId,
       metadata: {
         agentId,
-        toolId,
+        toolId: resolvedToolId,
         toolName: tool.name,
         reason: "dismissed_for_version",
         ...formatRequestAuditMetadata(requestMetadata),
@@ -686,7 +722,7 @@ export async function suggestToolInstruction(
         agentId,
         agentName,
         suggestionId: result.suggestionId,
-        toolId,
+        toolId: resolvedToolId,
         toolName: tool.name,
         learned: input.learned,
         requestedAt: result.requestedAt,

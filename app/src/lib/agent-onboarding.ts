@@ -19,7 +19,7 @@ You have access to AgentKey, a central service that manages your credentials for
 **Your API key:** available in the ${AGENT_API_KEY_ENV_VAR} environment variable.
 
 ### How to use
-1. Call \`GET /api/tools\` with header \`Authorization: Bearer <${AGENT_API_KEY_ENV_VAR}>\` to see available tools and your access status.
+1. Call \`GET /api/tools\` with header \`Authorization: Bearer <${AGENT_API_KEY_ENV_VAR}>\` to see available tools (\`id\`, \`config_key\`, \`name\`) and your access status. Every \`/api/tools/{tool_id}/*\` endpoint accepts either \`id\` (UUID) or \`config_key\` (slug, e.g. \`linear\`).
 2. If you need the exact POST body format for a request or suggestion, call \`GET /api/tools/{tool_id}/request\` or \`GET /api/tools/suggest\` first. Those GET handlers return the schema for discovery.
 3. If the tool exists in the catalog and you need access, call \`POST /api/tools/{tool_id}/request\` with a JSON body: \`{"reason": "why you need it"}\`.
 4. If the tool you need does not exist in the catalog, call \`POST /api/tools/suggest\` with a JSON body: \`{"name": "tool name", "url": "https://product.url", "reason": "why you need it" }\`.

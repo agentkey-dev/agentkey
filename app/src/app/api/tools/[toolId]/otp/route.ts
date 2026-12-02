@@ -9,7 +9,7 @@ import {
 } from "@/lib/http";
 import { enforceRateLimit } from "@/lib/ratelimit";
 import { getOtpForAgent } from "@/lib/services/agent";
-import { assertValidUuid } from "@/lib/validation";
+import { assertValidToolIdentifier } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +31,7 @@ export async function GET(
   try {
     assertAllowedAgentOrigin(request);
     const { toolId } = await context.params;
-    assertValidUuid(toolId, "Tool ID");
+    assertValidToolIdentifier(toolId, "Tool ID");
     const agentContext = await requireAgentRequestContext(request);
     const rlHeaders = {
       ...(await enforceRateLimit(agentContext.agentId, "credential")),
@@ -50,6 +50,7 @@ export async function GET(
       jsonSuccess(
         {
           tool_id: result.toolId,
+          config_key: result.configKey,
           tool_name: result.toolName,
           otp: result.otp,
         },

@@ -7,7 +7,7 @@ export const TOOLS_REQUEST_SCHEMA = {
   method: "POST",
   path: "/api/tools/{tool_id}/request",
   description:
-    "Request access to a tool in the catalog. A human admin will review your request.",
+    "Request access to a tool in the catalog by UUID or config_key slug. A human admin will review your request.",
   body: {
     reason: {
       type: "string",
@@ -107,13 +107,14 @@ export const TOOLS_CREDENTIALS_SCHEMA = {
   method: "GET",
   path: "/api/tools/{tool_id}/credentials",
   description:
-    "Fetch credentials for an approved tool. Returns the credential, an optional live 2FA/TOTP code snapshot if configured, and a usage guide with company-specific context.",
+    "Fetch credentials for an approved tool by UUID or config_key slug. Returns the credential, an optional live 2FA/TOTP code snapshot if configured, and a usage guide with company-specific context.",
   authentication: "Authorization: Bearer <AGENTKEY_API_KEY>",
   responses: {
     "200": {
       description: "Credential vended successfully",
       example: {
         tool_id: "uuid",
+        config_key: "linear",
         tool_name: "Linear",
         auth_type: "api_key",
         credential: "lin_api_xxx",
@@ -141,13 +142,14 @@ export const TOOLS_OTP_SCHEMA = {
   method: "GET",
   path: "/api/tools/{tool_id}/otp",
   description:
-    "Fetch a fresh live 2FA / TOTP code for an approved tool without re-fetching the primary credential. AgentKey computes the code in memory and never exposes the raw TOTP seed.",
+    "Fetch a fresh live 2FA / TOTP code for an approved tool (by UUID or config_key slug) without re-fetching the primary credential. AgentKey computes the code in memory and never exposes the raw TOTP seed.",
   authentication: "Authorization: Bearer <AGENTKEY_API_KEY>",
   responses: {
     "200": {
       description: "Live OTP code generated",
       example: {
         tool_id: "uuid",
+        config_key: "microsoft",
         tool_name: "Microsoft",
         otp: {
           code: "482910",
@@ -232,12 +234,14 @@ export const TOOLS_LIST_SCHEMA = {
         tools: [
           {
             id: "uuid",
+            config_key: "linear",
             name: "Linear",
             description: "Issue tracking for engineering teams",
             your_access: "approved",
           },
           {
             id: "uuid",
+            config_key: "github",
             name: "GitHub",
             description: "Source control and CI/CD",
             your_access: "denied",
@@ -245,12 +249,14 @@ export const TOOLS_LIST_SCHEMA = {
           },
           {
             id: "uuid",
+            config_key: "notion",
             name: "Notion",
             description: "Team wiki",
             your_access: "pending",
           },
           {
             id: "uuid",
+            config_key: "discord",
             name: "Discord",
             description: "Team communication",
             your_access: "none",

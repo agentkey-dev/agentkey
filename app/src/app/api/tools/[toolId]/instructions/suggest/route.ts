@@ -14,7 +14,10 @@ import {
 import { getAppOrigin } from "@/lib/origin";
 import { enforceRateLimit } from "@/lib/ratelimit";
 import { suggestToolInstruction } from "@/lib/services/agent";
-import { assertValidUuid, suggestToolInstructionSchema } from "@/lib/validation";
+import {
+  assertValidToolIdentifier,
+  suggestToolInstructionSchema,
+} from "@/lib/validation";
 
 const TOOL_INSTRUCTION_SUGGEST_METHODS = ["GET", "POST"] as const;
 
@@ -36,7 +39,7 @@ export async function POST(
 ) {
   try {
     const { toolId } = await context.params;
-    assertValidUuid(toolId, "Tool ID");
+    assertValidToolIdentifier(toolId, "Tool ID");
     const agentContext = await requireAgentRequestContext(request);
     const rlHeaders = await enforceRateLimit(agentContext.agentId, "request");
     const parsed = await readJsonBody(

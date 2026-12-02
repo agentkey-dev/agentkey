@@ -12,7 +12,7 @@ import {
 import { getAppOrigin } from "@/lib/origin";
 import { enforceRateLimit } from "@/lib/ratelimit";
 import { requestAccess } from "@/lib/services/agent";
-import { requestAccessSchema, assertValidUuid } from "@/lib/validation";
+import { requestAccessSchema, assertValidToolIdentifier } from "@/lib/validation";
 
 const TOOL_REQUEST_METHODS = ["GET", "POST"] as const;
 
@@ -34,7 +34,7 @@ export async function POST(
 ) {
   try {
     const { toolId } = await context.params;
-    assertValidUuid(toolId, "Tool ID");
+    assertValidToolIdentifier(toolId, "Tool ID");
     const agentContext = await requireAgentRequestContext(request);
     const rlHeaders = await enforceRateLimit(agentContext.agentId, "request");
     const parsed = await readJsonBody(

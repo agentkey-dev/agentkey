@@ -9,6 +9,11 @@ import { normalizeToolUrl } from "@/lib/tool-branding";
 import { parseTotpSecretInput } from "@/lib/totp";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TOOL_CONFIG_KEY_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export function isUuid(value: string) {
+  return UUID_RE.test(value);
+}
 
 function validateOptionalTotpSecret(
   totpSecret: string | undefined,
@@ -39,6 +44,19 @@ export function assertValidUuid(value: string, label = "ID") {
       `${label} is not a valid identifier.`,
       404,
       `Check the ${label.toLowerCase()} value. Use GET /api/tools to find valid tool IDs.`,
+    );
+  }
+}
+
+export function assertValidToolIdentifier(value: string, label = "Tool ID") {
+  if (
+    !UUID_RE.test(value) &&
+    (value.length < 1 || value.length > 120 || !TOOL_CONFIG_KEY_RE.test(value))
+  ) {
+    throw new AppError(
+      `${label} is not a valid identifier.`,
+      404,
+      `Check the ${label.toLowerCase()} value (UUID or config_key slug). Use GET /api/tools to find valid tool IDs and config_key slugs.`,
     );
   }
 }

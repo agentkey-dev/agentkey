@@ -12,6 +12,7 @@ import {
   sanitizeCallerContext,
 } from "@/lib/http";
 import {
+  assertValidToolIdentifier,
   assignToolToAgentSchema,
   requestAccessSchema,
   suggestToolInstructionSchema,
@@ -412,4 +413,32 @@ test("updateToolSchema accepts usage guides beyond 4000 characters up to 16000",
     updateToolSchema.safeParse({ instructions: "x".repeat(16001) }).success,
     false,
   );
+});
+
+test("assertValidToolIdentifier accepts UUIDs and kebab-case config_key slugs while rejecting invalid paths", () => {
+  for (const valid of [
+    "11111111-2222-4333-8444-555555555555",
+    "11111111-2222-4333-8444-555555555555".toUpperCase(),
+    "linear",
+    "github-enterprise",
+    "postgres-readonly-2",
+  ]) {
+    assert.doesNotThrow(() => assertValidToolIdentifier(valid));
+  }
+
+  for (const invalid of [
+    "",
+    "-leading-hyphen",
+    "trailing-hyphen-",
+    "double--hyphen",
+    "UpperCaseSlug",
+    "../secret",
+    "slug with spaces",
+    "a".repeat(121),
+  ]) {
+    assert.throws(
+      () => assertValidToolIdentifier(invalid),
+      (error) => error instanceof AppError && error.status === 404,
+    );
+  }
 });

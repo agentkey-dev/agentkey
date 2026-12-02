@@ -10,7 +10,11 @@ import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { auditLog, type accessGrants, type agents } from "@/lib/db/schema";
 import { AppError } from "@/lib/http";
 import { applyToolCatalogImport, assignToolToAgent } from "@/lib/services/admin";
-import { getCredentialForAgent } from "@/lib/services/agent";
+import {
+  getCredentialForAgent,
+  listToolsForAgent,
+  requestAccess,
+} from "@/lib/services/agent";
 
 process.env.ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
 
@@ -228,4 +232,130 @@ test("credential vending fails closed for missing tools, missing grants, revoked
     () => getCredentialForAgent("org-1", "agent-1", "tool-1", "Agent"),
     /audit unavailable/,
   ));
+});
+
+test("agent catalog exposes config_key and tool endpoints resolve both UUID and config_key slugs while auditing canonical tool IDs", async () => {
+  const canonicalToolId = "11111111-2222-4333-8444-555555555555";
+  const toolRow = {
+    ...baseTool,
+    id: canonicalToolId,
+    configKey: "github-enterprise",
+    credentialMode: "shared" as const,
+    credentialExpiresAt: null,
+    credentialEncrypted: encryptSecret("slug-secret"),
+    totpSecretEncrypted: null,
+    authMetadata: null,
+    createdAt: new Date("2026-04-01T00:00:00.000Z"),
+    updatedAt: new Date("2026-04-01T00:00:00.000Z"),
+  };
+
+  const catalogResult = await withDb(
+    {
+      query: {
+        tools: { findMany: async () => [toolRow] },
+        accessGrants: {
+          findMany: async () => [
+            { toolId: canonicalToolId, status: "approved", denialReason: null },
+          ],
+        },
+      },
+    },
+    () => listToolsForAgent("org-1", "agent-1"),
+  );
+  assert.equal(catalogResult.length, 1);
+  assert.equal(catalogResult[0]?.id, canonicalToolId);
+  assert.equal(catalogResult[0]?.config_key, "github-enterprise");
+
+  const dialect = new SQLiteSyncDialect();
+  for (const identifier of [canonicalToolId, "github-enterprise"]) {
+    const audits: Array<Record<string, unknown>> = [];
+    const seenToolQueries: string[] = [];
+    const db = {
+      query: {
+        tools: {
+          findFirst: async ({ where }: { where: SQL }) => {
+            const sql = dialect.sqlToQuery(where);
+            seenToolQueries.push(sql.sql);
+            assert.deepEqual(sql.params, [identifier, "org-1"]);
+            return toolRow;
+          },
+        },
+        accessGrants: {
+          findFirst: async ({ where }: { where: SQL }) => {
+            const sql = dialect.sqlToQuery(where);
+            assert.deepEqual(sql.params, ["org-1", "agent-1", canonicalToolId]);
+            return {
+              status: "approved" as const,
+              credentialEncrypted: null,
+              totpSecretEncrypted: null,
+            };
+          },
+        },
+      },
+      insert(table: unknown) {
+        assert.equal(table, auditLog);
+        return {
+          values: async (entry: Record<string, unknown>) => {
+            audits.push(entry);
+          },
+        };
+      },
+    };
+
+    const vended = await withDb(db, () =>
+      getCredentialForAgent("org-1", "agent-1", identifier, "Agent"),
+    );
+    assert.equal(seenToolQueries.length, 1);
+    assert.equal(vended.toolId, canonicalToolId);
+    assert.equal(vended.configKey, "github-enterprise");
+    assert.equal(vended.credential, "slug-secret");
+    assert.equal(audits[0]?.targetId, canonicalToolId);
+    assert.equal(
+      (audits[0]?.metadata as Record<string, unknown>)?.toolId,
+      canonicalToolId,
+    );
+  }
+
+  let insertedGrantToolId: string | null = null;
+  const reqAudits: Array<Record<string, unknown>> = [];
+  await withDb(
+    {
+      query: {
+        tools: { findFirst: async () => toolRow },
+        accessGrants: { findFirst: async () => undefined },
+      },
+      insert(table: unknown) {
+        if (table === auditLog) {
+          return {
+            values: async (entry: Record<string, unknown>) => {
+              reqAudits.push(entry);
+            },
+          };
+        }
+        return {
+          values: (row: { toolId: string }) => {
+            insertedGrantToolId = row.toolId;
+            return {
+              returning: async () => [
+                { id: "grant-new", requestedAt: new Date("2026-04-02T00:00:00.000Z") },
+              ],
+            };
+          },
+        };
+      },
+    },
+    () =>
+      requestAccess(
+        "org-1",
+        "agent-1",
+        "github-enterprise",
+        "Need repository read access for CI checks",
+        "Agent",
+      ),
+  );
+  assert.equal(insertedGrantToolId, canonicalToolId);
+  assert.equal(
+    (reqAudits[0]?.metadata as Record<string, unknown>)?.toolId,
+    canonicalToolId,
+  );
 });

@@ -10,7 +10,7 @@ import {
 import { enforceRateLimit } from "@/lib/ratelimit";
 import { getCredentialForAgent } from "@/lib/services/agent";
 import { formatVendedCredentialValue } from "@/lib/totp";
-import { assertValidUuid } from "@/lib/validation";
+import { assertValidToolIdentifier } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +32,7 @@ export async function GET(
   try {
     assertAllowedAgentOrigin(request);
     const { toolId } = await context.params;
-    assertValidUuid(toolId, "Tool ID");
+    assertValidToolIdentifier(toolId, "Tool ID");
     const agentContext = await requireAgentRequestContext(request);
     const rlHeaders = {
       ...(await enforceRateLimit(agentContext.agentId, "credential")),
@@ -56,6 +56,7 @@ export async function GET(
       jsonSuccess(
         {
           tool_id: credential.toolId,
+          config_key: credential.configKey,
           tool_name: credential.toolName,
           auth_type: credential.authType,
           ...(credential.authMetadata
