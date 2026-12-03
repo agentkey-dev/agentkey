@@ -1,5 +1,6 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
+  "account_id": "ce2cae9092eca8a6a837d729a95c677a",
   "main": "worker.js",
   "name": "agentkey",
   "workers_dev": false,
@@ -29,7 +30,7 @@
     {
       "binding": "DB",
       "database_name": "agentkey-prod",
-      "database_id": "b3600026-02c6-47e6-a86b-fcd91915543b",
+      "database_id": "27b74fc0-b011-4546-ad7d-6e5252de8b49",
       "migrations_dir": "migrations"
     }
   ],
