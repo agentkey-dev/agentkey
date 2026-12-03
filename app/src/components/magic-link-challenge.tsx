@@ -6,7 +6,6 @@ import { useEffect, useRef, useState } from "react";
 declare global {
   interface Window {
     turnstile: {
-      ready(callback: () => void): void;
       render(container: HTMLElement, options: { sitekey: string; action: string }): string;
       remove(widgetId: string): void;
     };
@@ -32,7 +31,7 @@ export function MagicLinkChallenge({ siteKey }: { siteKey: string }) {
       <div ref={container} />
       <Script
         src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
-        onReady={() => window.turnstile.ready(() => setReady(true))}
+        onReady={() => setReady(true)}
       />
     </>
   );
