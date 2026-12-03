@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { MagicLinkChallenge } from "@/components/magic-link-challenge";
 import { getAdminContext, getAdminLandingPath } from "@/lib/auth/admin";
 import { getSignInErrorMessage } from "@/lib/auth/sign-in-error";
 import { getOptionalTurnstileSiteKey } from "@/lib/env";
@@ -38,13 +39,6 @@ export default async function SignInPage({
 
   return (
     <main className="min-h-screen bg-surface px-6 py-10">
-      {turnstileSiteKey ? (
-        <script
-          src="https://challenges.cloudflare.com/turnstile/v0/api.js"
-          async
-          defer
-        />
-      ) : null}
       <div className="mx-auto max-w-[1100px]">
         <div className="mb-12 flex items-center justify-between">
           <Link
@@ -97,11 +91,7 @@ export default async function SignInPage({
                 />
               </label>
               {turnstileSiteKey ? (
-                <div
-                  className="cf-turnstile"
-                  data-sitekey={turnstileSiteKey}
-                  data-action="magic_link"
-                />
+                <MagicLinkChallenge siteKey={turnstileSiteKey} />
               ) : null}
               <button
                 type="submit"

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { MagicLinkChallenge } from "@/components/magic-link-challenge";
 import { getOptionalTurnstileSiteKey } from "@/lib/env";
 
 export const metadata: Metadata = {
@@ -15,13 +16,6 @@ export default function SignUpPage() {
 
   return (
     <main className="min-h-screen bg-surface px-6 py-10">
-      {turnstileSiteKey ? (
-        <script
-          src="https://challenges.cloudflare.com/turnstile/v0/api.js"
-          async
-          defer
-        />
-      ) : null}
       <div className="mx-auto max-w-[1200px]">
         <div className="mb-10 flex items-center justify-between">
           <Link
@@ -83,11 +77,7 @@ export default function SignUpPage() {
                 />
               </label>
               {turnstileSiteKey ? (
-                <div
-                  className="cf-turnstile"
-                  data-sitekey={turnstileSiteKey}
-                  data-action="magic_link"
-                />
+                <MagicLinkChallenge siteKey={turnstileSiteKey} />
               ) : null}
               <button
                 type="submit"

@@ -41,6 +41,11 @@ Confirm `AUTH_EMAIL_FROM` is `AgentKey <login@agentkey.dev>` in
 be `production` in Cloudflare. In production the app fails closed if the `EMAIL`
 binding is unavailable.
 
+After moving accounts, check `GET /accounts/{account_id}/email/sending/limits`
+on the destination account. Public sign-in requires `recipient_mode` to be
+`arbitrary`, which requires Workers Paid. Test delivery to a mailbox outside
+the account's verified destination list, then open the link and confirm sign-in.
+
 ## Turnstile Check
 
 Confirm `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` are present as
