@@ -4,9 +4,11 @@ import { appendAuditLog } from "@/lib/audit";
 import {
   getToolSuggestionCooldownUntil,
   getToolSuggestionIdentity,
+  shouldDismissedSuggestionBlockOrReopen,
   toolMatchesSuggestionIdentity,
   toolSuggestionsMatch,
 } from "@/lib/core/tool-suggestions";
+import { getToolDomain } from "@/lib/tool-branding";
 import { getDb, runDbMutation, type DbScope } from "@/lib/db/client";
 import {
   accessGrants,
@@ -119,16 +121,25 @@ type SuggestToolInput = {
   caller?: string | null;
 };
 
+type SimilarToolHint = {
+  id: string;
+  configKey: string;
+  name: string;
+  url: string | null;
+};
+
 type SuggestToolResult =
   | {
       outcome: "suggested";
       suggestionId: string;
       existing: boolean;
       requestedAt: Date;
+      similarTools: SimilarToolHint[];
     }
   | {
       outcome: "existing_tool";
       toolId: string;
+      configKey: string;
       toolName: string;
     }
   | {
@@ -144,29 +155,61 @@ async function listOrganizationTools(db: DbExecutor, organizationId: string) {
   });
 }
 
-async function findMatchingSuggestionRows(
+function getDomainToolCounts(
+  existingTools: Array<{ url: string | null }>,
+): Map<string, number> {
+  const counts = new Map<string, number>();
+
+  for (const tool of existingTools) {
+    const domain = getToolDomain(tool.url);
+
+    if (!domain) {
+      continue;
+    }
+
+    counts.set(domain, (counts.get(domain) ?? 0) + 1);
+  }
+
+  return counts;
+}
+
+function findSimilarToolsOnSameDomain(
+  existingTools: Array<{
+    id: string;
+    configKey: string;
+    name: string;
+    url: string | null;
+  }>,
+  normalizedDomain: string | null,
+  limit = 5,
+): SimilarToolHint[] {
+  if (!normalizedDomain) {
+    return [];
+  }
+
+  return existingTools
+    .filter((tool) => getToolDomain(tool.url) === normalizedDomain)
+    .slice(0, limit)
+    .map((tool) => ({
+      id: tool.id,
+      configKey: tool.configKey,
+      name: tool.name,
+      url: tool.url,
+    }));
+}
+
+async function listCandidateSuggestionRows(
   db: DbExecutor,
   organizationId: string,
-  identity: ReturnType<typeof getToolSuggestionIdentity>,
   statuses: Array<"pending" | "dismissed" | "accepted">,
 ) {
-  const rows = await db.query.toolSuggestions.findMany({
+  return db.query.toolSuggestions.findMany({
     where: and(
       eq(toolSuggestions.organizationId, organizationId),
       inArray(toolSuggestions.status, statuses),
     ),
     orderBy: desc(toolSuggestions.updatedAt),
   });
-
-  return rows.filter((row) =>
-    toolSuggestionsMatch(
-      {
-        normalizedName: row.normalizedName,
-        normalizedDomain: row.normalizedDomain,
-      },
-      identity,
-    ),
-  );
 }
 
 async function upsertSuggestionSupporter(
@@ -265,9 +308,23 @@ export async function suggestTool(input: SuggestToolInput): Promise<SuggestToolR
     await acquireSuggestionLocks(tx, input.organizationId, identity);
 
     const existingTools = await listOrganizationTools(tx, input.organizationId);
-    const matchingTool = existingTools.find((tool) =>
-      toolMatchesSuggestionIdentity(tool, identity),
+    const domainCounts = getDomainToolCounts(existingTools);
+    const treatDomainAsMultiService = Boolean(
+      identity.normalizedDomain &&
+        (domainCounts.get(identity.normalizedDomain) ?? 0) >= 2,
     );
+
+    const exactNameTool = existingTools.find(
+      (tool) =>
+        getToolSuggestionIdentity(tool).normalizedName === identity.normalizedName,
+    );
+    const matchingTool =
+      exactNameTool ??
+      existingTools.find((tool) =>
+        toolMatchesSuggestionIdentity(tool, identity, {
+          treatDomainAsMultiService,
+        }),
+      );
 
     if (matchingTool) {
       await appendAuditLog(
@@ -292,21 +349,83 @@ export async function suggestTool(input: SuggestToolInput): Promise<SuggestToolR
       return {
         outcome: "existing_tool",
         toolId: matchingTool.id,
+        configKey: matchingTool.configKey,
         toolName: matchingTool.name,
       };
     }
 
-    const [matchingSuggestion] = await findMatchingSuggestionRows(
+    const similarTools = findSimilarToolsOnSameDomain(
+      existingTools,
+      identity.normalizedDomain,
+    );
+
+    const candidateSuggestions = await listCandidateSuggestionRows(
       tx,
       input.organizationId,
-      identity,
       ["pending", "dismissed"],
     );
 
+    const pendingMatches = candidateSuggestions.filter(
+      (row) =>
+        row.status === "pending" &&
+        toolSuggestionsMatch(
+          {
+            normalizedName: row.normalizedName,
+            normalizedDomain: row.normalizedDomain,
+            url: row.url,
+          },
+          identity,
+          { treatDomainAsMultiService },
+        ),
+    );
+    const matchingPendingSuggestion =
+      pendingMatches.find((row) => row.normalizedName === identity.normalizedName) ??
+      pendingMatches[0] ??
+      null;
+
+    let matchingDismissedSuggestion: (typeof candidateSuggestions)[number] | null =
+      null;
+    let dismissedAction: "cooldown" | "reopen" | "ignore" = "ignore";
+
+    if (!matchingPendingSuggestion) {
+      const dismissedRows = candidateSuggestions.filter(
+        (row) => row.status === "dismissed",
+      );
+      const exactDismissed = dismissedRows.find(
+        (row) => row.normalizedName === identity.normalizedName,
+      );
+      const orderedDismissed = exactDismissed
+        ? [
+            exactDismissed,
+            ...dismissedRows.filter((row) => row.id !== exactDismissed.id),
+          ]
+        : dismissedRows;
+
+      for (const row of orderedDismissed) {
+        const decision = shouldDismissedSuggestionBlockOrReopen({
+          dismissed: {
+            normalizedName: row.normalizedName,
+            normalizedDomain: row.normalizedDomain,
+            url: row.url,
+            dismissedUntil: row.dismissedUntil,
+          },
+          incoming: identity,
+          now,
+          treatDomainAsMultiService,
+        });
+
+        if (decision !== "ignore") {
+          matchingDismissedSuggestion = row;
+          dismissedAction = decision;
+          break;
+        }
+      }
+    }
+
     if (
-      matchingSuggestion?.status === "dismissed" &&
-      matchingSuggestion.dismissedUntil &&
-      matchingSuggestion.dismissedUntil > now
+      matchingDismissedSuggestion &&
+      dismissedAction === "cooldown" &&
+      matchingDismissedSuggestion.dismissedUntil
     ) {
       await appendAuditLog(
         {
@@ -316,10 +435,10 @@ export async function suggestTool(input: SuggestToolInput): Promise<SuggestToolR
           actorLabel: input.agentName,
           action: "tool_suggestion.cooldown_rejected",
           targetType: "tool_suggestion",
-          targetId: matchingSuggestion.id,
+          targetId: matchingDismissedSuggestion.id,
           metadata: {
             agentId: input.agentId,
-            retryAfter: matchingSuggestion.dismissedUntil.toISOString(),
+            retryAfter: matchingDismissedSuggestion.dismissedUntil.toISOString(),
             ...(input.caller ? { caller: input.caller } : {}),
           },
         },
@@ -328,10 +447,14 @@ export async function suggestTool(input: SuggestToolInput): Promise<SuggestToolR
 
       return {
         outcome: "cooldown",
-        suggestionId: matchingSuggestion.id,
-        retryAfter: matchingSuggestion.dismissedUntil.toISOString(),
+        suggestionId: matchingDismissedSuggestion.id,
+        retryAfter: matchingDismissedSuggestion.dismissedUntil.toISOString(),
       };
     }
+
+    const matchingSuggestion =
+      matchingPendingSuggestion ??
+      (dismissedAction === "reopen" ? matchingDismissedSuggestion : null);
 
     if (matchingSuggestion) {
       const isExistingPendingSuggestion = matchingSuggestion.status === "pending";
@@ -413,6 +536,7 @@ export async function suggestTool(input: SuggestToolInput): Promise<SuggestToolR
         suggestionId: matchingSuggestion.id,
         existing: isExistingPendingSuggestion,
         requestedAt: now,
+        similarTools,
       };
     }
 
@@ -459,6 +583,7 @@ export async function suggestTool(input: SuggestToolInput): Promise<SuggestToolR
       suggestionId: created.id,
       existing: false,
       requestedAt: created.createdAt,
+      similarTools,
     };
   });
 }
@@ -772,6 +897,7 @@ export async function resolveMatchingToolSuggestionsForTool(
       {
         normalizedName: suggestion.normalizedName,
         normalizedDomain: suggestion.normalizedDomain,
+        url: suggestion.url,
       },
       toolIdentity,
     );

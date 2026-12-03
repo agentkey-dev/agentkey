@@ -73,12 +73,21 @@ export const TOOLS_SUGGEST_SCHEMA = {
   },
   responses: {
     "201": {
-      description: "Suggestion submitted (or support added to existing)",
+      description:
+        "Suggestion submitted (or support added to existing). Includes optional similar_tools hints when other catalog entries share the same host.",
       example: {
         suggestion_id: "uuid",
         status: "pending",
         existing: false,
         message: "Your tool suggestion has been submitted. A human admin will review it.",
+        similar_tools: [
+          {
+            tool_id: "uuid",
+            config_key: "cloud-signing",
+            tool_name: "Cloud Signing",
+            url: "https://portal.azure.com/",
+          },
+        ],
       },
     },
     "409 (existing tool)": {
@@ -87,8 +96,9 @@ export const TOOLS_SUGGEST_SCHEMA = {
       example: {
         error: "This tool already exists in the catalog.",
         tool_id: "uuid",
+        config_key: "linear",
         tool_name: "Linear",
-        hint: "Call POST /api/tools/{tool_id}/request with this tool_id to request access immediately.",
+        hint: "Call POST /api/tools/{tool_id}/request with this tool_id or config_key to request access immediately.",
       },
     },
     "409 (cooldown)": {

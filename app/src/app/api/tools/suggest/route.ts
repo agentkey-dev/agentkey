@@ -56,10 +56,11 @@ export async function POST(request: Request) {
           {
             error: "This tool already exists in the catalog.",
             tool_id: result.toolId,
+            config_key: result.configKey,
             tool_name: result.toolName,
             message:
               "This tool already exists in the catalog. Request access to it directly.",
-            hint: "Call POST /api/tools/{tool_id}/request with this tool_id to request access immediately.",
+            hint: "Call POST /api/tools/{tool_id}/request with this tool_id or config_key to request access immediately.",
           },
           { status: 409, headers: rlHeaders },
         ),
@@ -83,6 +84,13 @@ export async function POST(request: Request) {
       );
     }
 
+    const similarTools = result.similarTools.map((tool) => ({
+      tool_id: tool.id,
+      config_key: tool.configKey,
+      tool_name: tool.name,
+      ...(tool.url ? { url: tool.url } : {}),
+    }));
+
     return withAgentCors(
       request,
       jsonSuccess(
@@ -93,6 +101,12 @@ export async function POST(request: Request) {
           message: result.existing
             ? "Your support has been added to an existing pending suggestion."
             : "Your tool suggestion has been submitted. A human admin will review it.",
+          ...(similarTools.length > 0
+            ? {
+                similar_tools: similarTools,
+                hint: "Existing catalog tools share this host. If one of similar_tools already covers your need, call POST /api/tools/{tool_id}/request directly.",
+              }
+            : {}),
         },
         201,
         rlHeaders,
