@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { POST as postStewardKey } from "@/app/api/admin/steward-keys/route";
+import { GET as getStewardRadar } from "@/app/api/admin/steward/radar/route";
 import { PUT as putAdminTool } from "@/app/api/admin/tools/[toolId]/route";
 import {
   generateAgentApiKey,
@@ -19,6 +20,7 @@ import {
 import { AppError, getRequestMetadata } from "@/lib/http";
 import { getToolHealthStatus, updateTool } from "@/lib/services/admin";
 import { notifyToolSuggestionCreated } from "@/lib/services/notifications";
+import { detectVendAnomalies } from "@/lib/services/steward";
 import { formatVendedCredentialValue } from "@/lib/totp";
 
 function createPassThroughRateLimitD1() {
@@ -460,5 +462,408 @@ test("non_expiring rotation policy, new auth types, multi-suggestion accept, and
     assert.equal(webhookAttempted, false);
   } finally {
     globalThis.__toolProvisioningDb = previousDb;
+  }
+});
+
+test("detectVendAnomalies flags window and active 1h spikes against disjoint 7d baselines", () => {
+  const tRecent = Date.parse("2026-06-15T11:55:00.000Z");
+  const tEarlier = Date.parse("2026-06-15T06:10:00.000Z");
+
+  const anomalies = detectVendAnomalies(
+    [
+      // 1. Finished 24h spike (1200 vs 20/day baseline = 60x, inactive in last 1h)
+      {
+        toolId: "tool-batch",
+        toolName: "Analytics API",
+        caller: "(unattributed)",
+        action: "credential.vended",
+        cnt: 1200,
+        lastVendedAt: tEarlier,
+        vendsLast1h: 0,
+      },
+      // 2. Active 1h burst still under the 250 window floor (75 vs 2/hour = 37.5x)
+      {
+        toolId: "tool-burst",
+        toolName: "Deploy API",
+        caller: "worker-sync",
+        action: "credential.vended",
+        cnt: 75,
+        lastVendedAt: tRecent,
+        vendsLast1h: 75,
+      },
+      // 3. Brand-new caller with zero prior baseline hitting both window and 1h floors
+      {
+        toolId: "tool-new",
+        toolName: "Payments API",
+        caller: "new-runner",
+        action: "otp.vended",
+        cnt: 600,
+        lastVendedAt: String(tRecent),
+        vendsLast1h: 180,
+      },
+      // 4. Steady legitimate high-volume caller (1500 vs 1500/day = 1x) -> ignored
+      {
+        toolId: "tool-steady",
+        toolName: "Monitor DB",
+        caller: "health-probe",
+        action: "credential.vended",
+        cnt: 1500,
+        lastVendedAt: tRecent,
+        vendsLast1h: 65,
+      },
+      // 5. Moderate increase below 5x (300 vs 100/day = 3x) -> ignored
+      {
+        toolId: "tool-mod",
+        toolName: "Search API",
+        caller: "indexer",
+        action: "credential.vended",
+        cnt: 300,
+        lastVendedAt: tRecent,
+        vendsLast1h: 10,
+      },
+      // 6. Below absolute floors even with zero prior baseline -> ignored
+      {
+        toolId: "tool-small",
+        toolName: "Small API",
+        caller: "fresh-script",
+        action: "credential.vended",
+        cnt: 200,
+        lastVendedAt: tRecent,
+        vendsLast1h: 40,
+      },
+      // 7. Refused events never trigger vend anomalies
+      {
+        toolId: "tool-refused",
+        toolName: "Locked API",
+        caller: "(unattributed)",
+        action: "credential.refused",
+        cnt: 900,
+        lastVendedAt: tRecent,
+        vendsLast1h: 120,
+      },
+      // 8. Mid-window rename: two rows for same toolId summing to 320 (>= 250)
+      {
+        toolId: "tool-renamed",
+        toolName: "Legacy Name",
+        caller: "cron-a",
+        action: "credential.vended",
+        cnt: 140,
+        lastVendedAt: tEarlier,
+        vendsLast1h: 0,
+      },
+      {
+        toolId: "tool-renamed",
+        toolName: "Current Name",
+        caller: "cron-a",
+        action: "credential.vended",
+        cnt: 180,
+        lastVendedAt: new Date("2026-06-15T09:00:00.000Z"),
+        vendsLast1h: 5,
+      },
+    ],
+    [
+      { toolKey: "tool-batch", caller: "(unattributed)", action: "credential.vended", cnt: 140 },
+      { toolKey: "tool-burst", caller: "worker-sync", action: "credential.vended", cnt: 336 },
+      { toolKey: "tool-steady", caller: "health-probe", action: "credential.vended", cnt: 10500 },
+      { toolKey: "tool-mod", caller: "indexer", action: "credential.vended", cnt: 700 },
+      { toolKey: "tool-renamed", caller: "cron-a", action: "credential.vended", cnt: 70 },
+    ],
+    24,
+  );
+
+  assert.equal(anomalies.length, 4);
+
+  // Active anomalies sort first, ordered by vendsLast1h desc
+  assert.deepEqual(anomalies[0], {
+    toolId: "tool-new",
+    toolName: "Payments API",
+    caller: "new-runner",
+    action: "otp.vended",
+    windowCount: 600,
+    vendsLast1h: 180,
+    lastVendedAt: "2026-06-15T11:55:00.000Z",
+    baselineCount7d: 0,
+    baselineDailyAvg: 0,
+    baselineWindowExpected: 0,
+    windowMultiplier: null,
+    lastHourMultiplier: null,
+    triggers: ["window_spike", "last_hour_spike"],
+    active: true,
+  });
+
+  assert.deepEqual(anomalies[1], {
+    toolId: "tool-burst",
+    toolName: "Deploy API",
+    caller: "worker-sync",
+    action: "credential.vended",
+    windowCount: 75,
+    vendsLast1h: 75,
+    lastVendedAt: "2026-06-15T11:55:00.000Z",
+    baselineCount7d: 336,
+    baselineDailyAvg: 48,
+    baselineWindowExpected: 48,
+    windowMultiplier: 1.56,
+    lastHourMultiplier: 37.5,
+    triggers: ["last_hour_spike"],
+    active: true,
+  });
+
+  // Inactive anomalies follow, sorted by vendsLast1h desc then windowCount desc
+  assert.deepEqual(anomalies[2], {
+    toolId: "tool-renamed",
+    toolName: "Current Name",
+    caller: "cron-a",
+    action: "credential.vended",
+    windowCount: 320,
+    vendsLast1h: 5,
+    lastVendedAt: "2026-06-15T09:00:00.000Z",
+    baselineCount7d: 70,
+    baselineDailyAvg: 10,
+    baselineWindowExpected: 10,
+    windowMultiplier: 32,
+    lastHourMultiplier: 12,
+    triggers: ["window_spike"],
+    active: false,
+  });
+
+  assert.deepEqual(anomalies[3], {
+    toolId: "tool-batch",
+    toolName: "Analytics API",
+    caller: "(unattributed)",
+    action: "credential.vended",
+    windowCount: 1200,
+    vendsLast1h: 0,
+    lastVendedAt: "2026-06-15T06:10:00.000Z",
+    baselineCount7d: 140,
+    baselineDailyAvg: 20,
+    baselineWindowExpected: 20,
+    windowMultiplier: 60,
+    lastHourMultiplier: 0,
+    triggers: ["window_spike"],
+    active: false,
+  });
+
+  // Boundary checks: exact 5.0x at floor triggers; 1 under floor or slightly under 5x does not
+  assert.equal(
+    detectVendAnomalies(
+      [{ toolId: "t1", toolName: "T1", caller: "c", action: "credential.vended", cnt: 250, vendsLast1h: 0 }],
+      [{ toolKey: "t1", caller: "c", action: "credential.vended", cnt: 350 }],
+      24,
+    ).length,
+    1,
+  );
+  assert.equal(
+    detectVendAnomalies(
+      [{ toolId: "t1", toolName: "T1", caller: "c", action: "credential.vended", cnt: 249, vendsLast1h: 0 }],
+      [{ toolKey: "t1", caller: "c", action: "credential.vended", cnt: 350 }],
+      24,
+    ).length,
+    0,
+  );
+  assert.equal(
+    detectVendAnomalies(
+      [{ toolId: "t1", toolName: "T1", caller: "c", action: "credential.vended", cnt: 250, vendsLast1h: 0 }],
+      [{ toolKey: "t1", caller: "c", action: "credential.vended", cnt: 351 }],
+      24,
+    ).length,
+    0,
+  );
+
+  // Multi-day window scales expected baseline proportionally (168h = 7d)
+  assert.equal(
+    detectVendAnomalies(
+      [{ toolId: "t2", toolName: "T2", caller: "c", action: "credential.vended", cnt: 350, vendsLast1h: 2 }],
+      [{ toolKey: "t2", caller: "c", action: "credential.vended", cnt: 350 }],
+      168,
+    ).length,
+    0,
+  );
+  assert.equal(
+    detectVendAnomalies(
+      [{ toolId: "t2", toolName: "T2", caller: "c", action: "credential.vended", cnt: 1750, vendsLast1h: 2 }],
+      [{ toolKey: "t2", caller: "c", action: "credential.vended", cnt: 350 }],
+      168,
+    ).length,
+    1,
+  );
+});
+
+test("GET /api/admin/steward/radar exposes lastVendedAt, vendsLast1h, and vendAnomalies", async () => {
+  const previousDb = globalThis.__toolProvisioningDb;
+  const previousRl = globalThis.__toolProvisioningRateLimitD1;
+  globalThis.__toolProvisioningRateLimitD1 = createPassThroughRateLimitD1() as never;
+
+  const readKey = generateStewardApiKey();
+  const readKeyHash = hashAgentApiKey(readKey);
+  const orgRow = {
+    id: "00000000-0000-4000-8000-000000000010",
+    name: "Synthetic Org",
+    slug: "synthetic-org",
+    legacyClerkOrgId: null,
+    onboardingDismissedAt: null,
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+    updatedAt: new Date("2026-01-01T00:00:00Z"),
+  };
+  const spikeTs = Date.parse("2026-06-15T08:07:20.000Z");
+
+  const db = {
+    query: {
+      auditLog: { findMany: async () => [] },
+      tools: { findMany: async () => [] },
+      accessGrants: { findMany: async () => [] },
+      toolSuggestions: { findMany: async () => [] },
+      toolInstructionSuggestions: { findMany: async () => [] },
+      organizationNotificationSettings: { findFirst: async () => null },
+    },
+    select(fields: Record<string, unknown>) {
+      return {
+        from() {
+          return this;
+        },
+        innerJoin() {
+          return this;
+        },
+        leftJoin() {
+          return this;
+        },
+        where() {
+          return this;
+        },
+        groupBy() {
+          if ("lastVendedAt" in fields) {
+            return {
+              orderBy: async () => [
+                {
+                  toolId: "00000000-0000-4000-8000-000000000201",
+                  toolName: "Cloud DB",
+                  caller: "(unattributed)",
+                  action: "credential.vended",
+                  cnt: 2800,
+                  lastVendedAt: spikeTs,
+                  vendsLast1h: 0,
+                },
+                {
+                  toolId: "00000000-0000-4000-8000-000000000202",
+                  toolName: "Issue Tracker",
+                  caller: "cli-helper",
+                  action: "credential.vended",
+                  cnt: 12,
+                  lastVendedAt: String(spikeTs),
+                  vendsLast1h: 3,
+                },
+              ],
+            };
+          }
+          if ("toolKey" in fields) {
+            return Promise.resolve([
+              {
+                toolKey: "00000000-0000-4000-8000-000000000201",
+                caller: "(unattributed)",
+                action: "credential.vended",
+                cnt: 210,
+              },
+              {
+                toolKey: "00000000-0000-4000-8000-000000000202",
+                caller: "cli-helper",
+                action: "credential.vended",
+                cnt: 84,
+              },
+            ]);
+          }
+          return Promise.resolve([]);
+        },
+        limit: async () =>
+          "key" in fields
+            ? [
+                {
+                  key: {
+                    id: "00000000-0000-4000-8000-000000000098",
+                    organizationId: orgRow.id,
+                    name: "Radar Steward",
+                    keyPrefix: readKey.slice(0, 16),
+                    keyHash: readKeyHash,
+                    scopes: ["steward:read"],
+                    status: "active",
+                    revokedAt: null,
+                  },
+                  organization: orgRow,
+                },
+              ]
+            : [],
+        orderBy: async () => [],
+      };
+    },
+    update() {
+      return {
+        set() {
+          return { where: async () => {} };
+        },
+      };
+    },
+  };
+
+  globalThis.__toolProvisioningDb = db as never;
+  try {
+    const res = await getStewardRadar(
+      new Request("https://agentkey.test/api/admin/steward/radar?hours=24", {
+        headers: { authorization: `Bearer ${readKey}` },
+      }),
+    );
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as {
+      data: {
+        vendAndRefusalSummary: Array<{
+          tool_name: string | null;
+          caller: string;
+          action: string;
+          cnt: number;
+          lastVendedAt: string | null;
+          vendsLast1h: number;
+        }>;
+        vendAnomalies: Array<{
+          toolId: string | null;
+          toolName: string | null;
+          windowCount: number;
+          vendsLast1h: number;
+          lastVendedAt: string | null;
+          baselineDailyAvg: number;
+          windowMultiplier: number | null;
+          triggers: string[];
+          active: boolean;
+        }>;
+      };
+    };
+
+    assert.deepEqual(body.data.vendAndRefusalSummary, [
+      {
+        tool_name: "Cloud DB",
+        caller: "(unattributed)",
+        action: "credential.vended",
+        cnt: 2800,
+        lastVendedAt: "2026-06-15T08:07:20.000Z",
+        vendsLast1h: 0,
+      },
+      {
+        tool_name: "Issue Tracker",
+        caller: "cli-helper",
+        action: "credential.vended",
+        cnt: 12,
+        lastVendedAt: "2026-06-15T08:07:20.000Z",
+        vendsLast1h: 3,
+      },
+    ]);
+
+    assert.equal(body.data.vendAnomalies.length, 1);
+    assert.equal(body.data.vendAnomalies[0]?.toolName, "Cloud DB");
+    assert.equal(body.data.vendAnomalies[0]?.windowCount, 2800);
+    assert.equal(body.data.vendAnomalies[0]?.vendsLast1h, 0);
+    assert.equal(body.data.vendAnomalies[0]?.lastVendedAt, "2026-06-15T08:07:20.000Z");
+    assert.equal(body.data.vendAnomalies[0]?.baselineDailyAvg, 30);
+    assert.equal(body.data.vendAnomalies[0]?.windowMultiplier, 93.33);
+    assert.deepEqual(body.data.vendAnomalies[0]?.triggers, ["window_spike"]);
+    assert.equal(body.data.vendAnomalies[0]?.active, false);
+  } finally {
+    globalThis.__toolProvisioningDb = previousDb;
+    globalThis.__toolProvisioningRateLimitD1 = previousRl;
   }
 });
