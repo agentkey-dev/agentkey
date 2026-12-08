@@ -28,6 +28,8 @@ export type ToolCatalogItem = {
   authMetadata?: ToolAuthMetadata | null;
   credentialMode: ToolCredentialMode;
   totpConfigured?: boolean;
+  passkeyConfigured?: boolean;
+  passkeyCount?: number;
   instructions: string | null;
   currentInstructionVersionId: string | null;
   credentialLastRotatedAt: Date | string | null;

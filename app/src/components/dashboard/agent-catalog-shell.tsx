@@ -350,6 +350,7 @@ function PendingRequestLine({
               />
             </div>
           ) : (chip.authType === "oauth_token" ||
+              chip.authType === "passkey" ||
               chip.authType === "json_bundle" ||
               chip.authType === "service_account" ||
               chip.authType === "email_otp" ||
@@ -555,6 +556,7 @@ function ToolToggleRow({
               />
             </div>
           ) : (row.authType === "oauth_token" ||
+              row.authType === "passkey" ||
               row.authType === "json_bundle" ||
               row.authType === "service_account" ||
               row.authType === "email_otp" ||

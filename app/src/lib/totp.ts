@@ -248,6 +248,7 @@ export function parseLoginCredential(
 const JSON_PARSED_AUTH_TYPES = new Set([
   "oauth_token",
   "login",
+  "passkey",
   "email_otp",
   "json_bundle",
   "service_account",

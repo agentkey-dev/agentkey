@@ -567,7 +567,10 @@ export function ToolCreateForm({
                 url: form.url,
                 authType: form.authType,
                 credentialMode: form.credentialMode,
-                credential: resolvedCredential,
+                credential:
+                  resolvedCredential && resolvedCredential.trim()
+                    ? resolvedCredential
+                    : undefined,
                 totpSecret:
                   form.credentialMode === "shared" && form.totpSecret.trim()
                     ? form.totpSecret.trim()
@@ -656,6 +659,7 @@ export function ToolCreateForm({
                   [
                     ["api_key", "API key"],
                     ["login", "Login + 2FA"],
+                    ["passkey", "Passkey"],
                     ["email_otp", "Email OTP"],
                     ["oauth_token", "OAuth"],
                     ["bot_token", "Bot token"],
@@ -719,6 +723,28 @@ export function ToolCreateForm({
                     placeholder="Account password"
                   />
                 </label>
+              </div>
+            ) : form.authType === "passkey" ? (
+              <div className="space-y-1.5">
+                <CredentialTextarea
+                  rows={3}
+                  value={form.credential}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      credential: event.target.value,
+                    }))
+                  }
+                  className="w-full border border-white/10 bg-surface px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary"
+                  placeholder="Optional account metadata JSON (leave blank if agents will enroll a WebAuthn passkey autonomously)"
+                />
+                <p className="text-xs text-on-surface-variant/70">
+                  Approved agents can enroll and sync WebAuthn passkeys autonomously via{" "}
+                  <code className="font-mono text-primary">
+                    POST /api/tools/&#123;id&#125;/passkeys
+                  </code>
+                  .
+                </p>
               </div>
             ) : (form.authType === "oauth_token" ||
               form.authType === "email_otp" ||

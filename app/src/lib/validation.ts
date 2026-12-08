@@ -77,10 +77,11 @@ export const toolAuthMetadataSchema = z
   .object({
     headerFormat: z.string().trim().max(120).nullable().optional(),
     secondFactor: z
-      .enum(["none", "totp", "email_otp", "hardware_mfa"])
+      .enum(["none", "totp", "passkey", "email_otp", "hardware_mfa"])
       .nullable()
       .optional(),
     inboxAlias: z.string().trim().max(160).nullable().optional(),
+    allowAgentPasskeyEnroll: z.boolean().nullable().optional(),
   })
   .strict();
 
@@ -107,7 +108,11 @@ export const createToolSchema = z
     sourceSuggestionId: z.string().uuid().optional(),
   })
   .superRefine((value, ctx) => {
-    if (value.credentialMode === "shared" && !value.credential) {
+    if (
+      value.credentialMode === "shared" &&
+      value.authType !== "passkey" &&
+      !value.credential
+    ) {
       ctx.addIssue({
         code: "custom",
         message: "Shared tools require a credential.",
@@ -300,4 +305,88 @@ export const auditFiltersSchema = z.object({
   tool_id: z.string().uuid().optional(),
   from: z.string().datetime().optional(),
   to: z.string().datetime().optional(),
+});
+
+const cdpPasskeyCredentialInputSchema = z.object({
+  credentialId: z.string().trim().min(1).max(2048),
+  rpId: z.string().trim().min(1).max(253),
+  privateKey: z.string().trim().min(1).max(8192),
+  userHandle: z.string().trim().max(256).optional(),
+  userName: z.string().trim().max(160).nullable().optional(),
+  userDisplayName: z.string().trim().max(160).nullable().optional(),
+  signCount: z.number().int().min(0).max(0x7fffffff).optional(),
+  isResidentCredential: z.boolean().optional(),
+  isResidentKey: z.boolean().optional(),
+  backupEligibility: z.boolean().optional(),
+  backupState: z.boolean().optional(),
+});
+
+export const enrollPasskeySchema = z
+  .object({
+    label: z.string().trim().min(1).max(120).optional(),
+    generate: z.boolean().optional(),
+    agentId: z.string().uuid().nullable().optional(),
+    rpId: z.string().trim().min(1).max(253).optional(),
+    credentialId: z.string().trim().max(2048).optional(),
+    privateKey: z.string().trim().max(8192).optional(),
+    userHandle: z.string().trim().max(256).optional(),
+    userName: z.string().trim().max(160).nullable().optional(),
+    userDisplayName: z.string().trim().max(160).nullable().optional(),
+    signCount: z.number().int().min(0).max(0x7fffffff).optional(),
+    isResidentCredential: z.boolean().optional(),
+    isResidentKey: z.boolean().optional(),
+    backupEligibility: z.boolean().optional(),
+    backupState: z.boolean().optional(),
+    cdpCredential: cdpPasskeyCredentialInputSchema.optional(),
+  })
+  .superRefine((value, ctx) => {
+    const src = value.cdpCredential ?? value;
+    if (!src.rpId?.trim()) {
+      ctx.addIssue({
+        code: "custom",
+        message: "rpId is required.",
+        path: ["rpId"],
+      });
+    }
+    if (!value.generate && !src.privateKey?.trim()) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "privateKey (or cdpCredential.privateKey) is required unless generate is true.",
+        path: ["privateKey"],
+      });
+    }
+    if (!value.generate && !src.credentialId?.trim()) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "credentialId (or cdpCredential.credentialId) is required unless generate is true.",
+        path: ["credentialId"],
+      });
+    }
+  });
+
+export const syncPasskeyCounterSchema = z
+  .object({
+    passkeyId: z.string().uuid().optional(),
+    credentialId: z.string().trim().min(1).max(2048).optional(),
+    signCount: z.number().int().min(0).max(0x7fffffff),
+  })
+  .superRefine((value, ctx) => {
+    if (!value.passkeyId && !value.credentialId) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Either passkeyId or credentialId is required.",
+        path: ["credentialId"],
+      });
+    }
+  });
+
+export const assertPasskeySchema = z.object({
+  passkeyId: z.string().uuid().optional(),
+  credentialId: z.string().trim().min(1).max(2048).optional(),
+  rpId: z.string().trim().min(1).max(253).optional(),
+  origin: z.string().trim().min(1).max(500),
+  challenge: z.string().trim().min(1).max(512),
+  userVerification: z.enum(["required", "preferred", "discouraged"]).optional(),
 });

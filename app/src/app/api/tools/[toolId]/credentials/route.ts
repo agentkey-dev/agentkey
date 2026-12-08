@@ -69,6 +69,22 @@ export async function GET(
                 otp_endpoint: `/api/tools/${credential.toolId}/otp`,
               }
             : {}),
+          ...(credential.passkeys
+            ? {
+                passkeys: credential.passkeys,
+                passkeys_endpoint: `/api/tools/${credential.toolId}/passkeys`,
+                passkey_counter_endpoint: `/api/tools/${credential.toolId}/passkeys/counter`,
+                passkey_assert_endpoint: `/api/tools/${credential.toolId}/passkeys/assert`,
+              }
+            : credential.authType === "passkey" ||
+                credential.authMetadata?.secondFactor === "passkey"
+              ? {
+                  passkeys: [],
+                  passkeys_endpoint: `/api/tools/${credential.toolId}/passkeys`,
+                  passkey_counter_endpoint: `/api/tools/${credential.toolId}/passkeys/counter`,
+                  passkey_assert_endpoint: `/api/tools/${credential.toolId}/passkeys/assert`,
+                }
+              : {}),
           instructions: credential.instructions,
           suggest_instructions_endpoint: `/api/tools/${credential.toolId}/instructions/suggest`,
         },

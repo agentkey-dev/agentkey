@@ -27,6 +27,7 @@ import {
   listPendingRequests,
 } from "@/lib/services/admin";
 import { getNotificationSettings } from "@/lib/services/notifications";
+import { queryToolPasskeysForOrgSafe } from "@/lib/services/passkeys";
 import { dismissToolInstructionSuggestion } from "@/lib/services/tool-instructions";
 import { dismissToolSuggestion } from "@/lib/services/tool-suggestions";
 import type { batchInboxOperationSchema } from "@/lib/validation";
@@ -429,7 +430,12 @@ export const VEND_ANOMALY_LAST_HOUR_MIN_COUNT = 60;
 export const VEND_ANOMALY_SPIKE_MULTIPLIER = 5;
 export const VEND_ANOMALY_BASELINE_DAYS = 7;
 
-const VEND_ACTIONS = ["credential.vended", "otp.vended"] as const;
+const VEND_ACTIONS = [
+  "credential.vended",
+  "otp.vended",
+  "passkey.vended",
+  "passkey.asserted",
+] as const;
 type VendAction = (typeof VEND_ACTIONS)[number];
 
 export type VendSummaryInputRow = {
@@ -469,7 +475,12 @@ export type VendAnomaly = {
 };
 
 function isVendAction(action: string): action is VendAction {
-  return action === "credential.vended" || action === "otp.vended";
+  return (
+    action === "credential.vended" ||
+    action === "otp.vended" ||
+    action === "passkey.vended" ||
+    action === "passkey.asserted"
+  );
 }
 
 function round2(value: number): number {
@@ -676,13 +687,20 @@ export async function getStewardRadarSnapshot(
     sevenDayVendRows,
     defaultAgentGrants,
     notificationSettings,
+    passkeyRows,
   ] = await Promise.all([
     listPendingRequests(organizationId),
     db.query.auditLog.findMany({
       where: and(
         eq(auditLog.organizationId, organizationId),
         gte(auditLog.createdAt, sinceDate),
-        notInArray(auditLog.action, ["credential.vended", "otp.vended"]),
+        notInArray(auditLog.action, [
+          "credential.vended",
+          "otp.vended",
+          "passkey.vended",
+          "passkey.asserted",
+          "passkey.counter_synced",
+        ]),
       ),
       orderBy: desc(auditLog.createdAt),
       limit: 200,
@@ -705,8 +723,11 @@ export async function getStewardRadarSnapshot(
           inArray(auditLog.action, [
             "credential.vended",
             "otp.vended",
+            "passkey.vended",
+            "passkey.asserted",
             "credential.refused",
             "otp.refused",
+            "passkey.refused",
           ]),
         ),
       )
@@ -765,7 +786,16 @@ export async function getStewardRadarSnapshot(
         })
       : Promise.resolve([]),
     getNotificationSettings(organizationId),
+    queryToolPasskeysForOrgSafe(db, organizationId),
   ]);
+
+  const passkeyCountByTool = new Map<string, number>();
+  for (const pk of passkeyRows) {
+    passkeyCountByTool.set(
+      pk.toolId,
+      (passkeyCountByTool.get(pk.toolId) ?? 0) + 1,
+    );
+  }
 
   const vends7dByTool = new Map<string, number>();
   for (const row of sevenDayVendRows) {
@@ -780,12 +810,23 @@ export async function getStewardRadarSnapshot(
 
   const catalogWarnings: Array<Record<string, unknown>> = [];
   for (const tool of toolRows) {
+    const passkeyCount = passkeyCountByTool.get(tool.id) ?? 0;
     if (tool.credentialMode === "shared" && !tool.credentialEncrypted) {
-      catalogWarnings.push({
-        toolId: tool.id,
-        toolName: tool.name,
-        issue: "missing_shared_credential",
-      });
+      if (tool.authType === "passkey") {
+        if (passkeyCount === 0) {
+          catalogWarnings.push({
+            toolId: tool.id,
+            toolName: tool.name,
+            issue: "missing_shared_passkey",
+          });
+        }
+      } else {
+        catalogWarnings.push({
+          toolId: tool.id,
+          toolName: tool.name,
+          issue: "missing_shared_credential",
+        });
+      }
     }
     if (tool.credentialExpiresAt) {
       const expMs = tool.credentialExpiresAt.getTime();

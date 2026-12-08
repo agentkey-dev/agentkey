@@ -1475,6 +1475,7 @@ export function ToolCatalogShell({
                 <option value="all">All auth types</option>
                 <option value="api_key">API key</option>
                 <option value="login">Login</option>
+                <option value="passkey">Passkey</option>
                 <option value="email_otp">Email OTP</option>
                 <option value="oauth_token">OAuth token</option>
                 <option value="bot_token">Bot token</option>
@@ -1571,6 +1572,11 @@ export function ToolCatalogShell({
                               2FA
                             </span>
                           ) : null}
+                          {tool.passkeyConfigured ? (
+                            <span className="border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-sky-300">
+                              Passkey
+                            </span>
+                          ) : null}
                         </div>
                       </td>
                       <td className="px-3 py-4">
@@ -1649,6 +1655,11 @@ export function ToolCatalogShell({
                       </StatusBadge>
                       {selectedTool.totpConfigured ? (
                         <StatusBadge tone="success">2FA / TOTP</StatusBadge>
+                      ) : null}
+                      {selectedTool.passkeyConfigured ? (
+                        <StatusBadge tone="success">
+                          Passkey ({selectedTool.passkeyCount ?? 1})
+                        </StatusBadge>
                       ) : null}
                       <StatusBadge
                         tone={

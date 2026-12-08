@@ -65,6 +65,10 @@ import {
   listPendingToolSuggestions,
   resolveMatchingToolSuggestionsForTool,
 } from "@/lib/services/tool-suggestions";
+import {
+  queryToolPasskeysByToolSafe,
+  queryToolPasskeysForOrgSafe,
+} from "@/lib/services/passkeys";
 import { normalizeTotpSecretForStorage } from "@/lib/totp";
 
 type Actor = {
@@ -89,6 +93,10 @@ const ACCESS_HISTORY_ACTIONS = [
   "credential.refused",
   "otp.vended",
   "otp.refused",
+  "passkey.vended",
+  "passkey.refused",
+  "passkey.enrolled",
+  "passkey.asserted",
 ] as const;
 const STALE_ROTATION_DAYS = 90;
 const EXPIRY_WARNING_DAYS = 14;
@@ -158,7 +166,9 @@ type ToolHealthInput = Pick<
   | "credentialLastRotatedAt"
   | "credentialExpiresAt"
 > & {
+  authType?: typeof tools.$inferSelect.authType | null;
   rotationPolicy?: typeof tools.$inferSelect.rotationPolicy | null;
+  passkeyCount?: number;
 };
 
 function getWholeDayDiff(target: Date, now: Date) {
@@ -186,7 +196,8 @@ export function getToolHealthStatus(
     return "healthy";
   }
 
-  if (!tool.credentialEncrypted) {
+  const hasPasskey = (tool.passkeyCount ?? 0) > 0;
+  if (!tool.credentialEncrypted && !(tool.authType === "passkey" && hasPasskey)) {
     return "action_needed";
   }
 
@@ -216,6 +227,7 @@ export function getToolHealthStatus(
 function toToolCatalogItem(
   tool: typeof tools.$inferSelect,
   summary?: ToolAccessLists,
+  passkeyCount = 0,
 ): ToolCatalogItem {
   return {
     id: tool.id,
@@ -228,11 +240,13 @@ function toToolCatalogItem(
     authMetadata: tool.authMetadata ?? null,
     credentialMode: tool.credentialMode,
     totpConfigured: Boolean(tool.totpSecretEncrypted),
+    passkeyConfigured: passkeyCount > 0,
+    passkeyCount,
     instructions: tool.instructions,
     currentInstructionVersionId: tool.currentInstructionVersionId,
     credentialLastRotatedAt: tool.credentialLastRotatedAt,
     credentialExpiresAt: tool.credentialExpiresAt,
-    healthStatus: getToolHealthStatus(tool),
+    healthStatus: getToolHealthStatus({ ...tool, passkeyCount }),
     approvedAgents: summary?.approved ?? 0,
     pendingAgents: summary?.pending ?? 0,
     approvedAgentList: summary?.approvedAgentList ?? [],
@@ -1038,7 +1052,7 @@ async function assignToolToAgentInDb(
     return existing;
   }
 
-  assertApprovalInput(tool.credentialMode, credential);
+  assertApprovalInput(tool.credentialMode, credential, tool.authType);
 
   const grantValues = {
     status: "approved" as const,
@@ -1211,7 +1225,7 @@ export async function revokeAgentToolAccess(
 
 export async function listTools(organizationId: string) {
   const db = getDb();
-  const [toolRows, grantStats] = await Promise.all([
+  const [toolRows, grantStats, passkeyRows] = await Promise.all([
     listToolRows(organizationId),
     db
       .select({
@@ -1225,11 +1239,25 @@ export async function listTools(organizationId: string) {
       .innerJoin(agents, eq(accessGrants.agentId, agents.id))
       .where(eq(accessGrants.organizationId, organizationId))
       .orderBy(asc(agents.name)),
+    queryToolPasskeysForOrgSafe(db, organizationId),
   ]);
 
   const summaryByTool = summarizeToolGrantRows(grantStats);
+  const passkeyCountByTool = new Map<string, number>();
+  for (const pk of passkeyRows) {
+    passkeyCountByTool.set(
+      pk.toolId,
+      (passkeyCountByTool.get(pk.toolId) ?? 0) + 1,
+    );
+  }
 
-  return toolRows.map((tool) => toToolCatalogItem(tool, summaryByTool.get(tool.id)));
+  return toolRows.map((tool) =>
+    toToolCatalogItem(
+      tool,
+      summaryByTool.get(tool.id),
+      passkeyCountByTool.get(tool.id) ?? 0,
+    ),
+  );
 }
 
 async function createToolInDb(
@@ -1687,8 +1715,11 @@ export async function updateTool(
       resolutionSource: "tool_updated",
     });
 
-    const accessSummary = await getToolAccessLists(tx, organizationId, toolId);
-    return toToolCatalogItem(updated, accessSummary);
+    const [accessSummary, passkeyRows] = await Promise.all([
+      getToolAccessLists(tx, organizationId, toolId),
+      queryToolPasskeysByToolSafe(tx, organizationId, toolId),
+    ]);
+    return toToolCatalogItem(updated, accessSummary, passkeyRows.length);
   });
 }
 
@@ -2014,6 +2045,7 @@ export async function approveRequest(
         toolName: tools.name,
         status: accessGrants.status,
         toolCredentialMode: tools.credentialMode,
+        toolAuthType: tools.authType,
       })
       .from(accessGrants)
       .innerJoin(tools, eq(accessGrants.toolId, tools.id))
@@ -2035,7 +2067,7 @@ export async function approveRequest(
       throw new AppError("Only pending requests can be approved.", 409);
     }
 
-    assertApprovalInput(grant.toolCredentialMode, credential);
+    assertApprovalInput(grant.toolCredentialMode, credential, grant.toolAuthType);
 
     const now = new Date();
     const totpSecret = options?.totpSecret?.trim();

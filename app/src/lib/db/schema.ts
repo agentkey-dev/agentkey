@@ -31,6 +31,7 @@ export const toolAuthTypeEnum = enumValues([
   "oauth_token",
   "bot_token",
   "login",
+  "passkey",
   "email_otp",
   "json_bundle",
   "service_account",
@@ -57,8 +58,9 @@ export const stewardScopeValues = [
 export type StewardScope = (typeof stewardScopeValues)[number];
 export type ToolAuthMetadata = {
   headerFormat?: string | null;
-  secondFactor?: "none" | "totp" | "email_otp" | "hardware_mfa" | null;
+  secondFactor?: "none" | "totp" | "passkey" | "email_otp" | "hardware_mfa" | null;
   inboxAlias?: string | null;
+  allowAgentPasskeyEnroll?: boolean | null;
 };
 export const accessGrantStatusEnum = enumValues([
   "pending",
@@ -658,6 +660,63 @@ export const agentKeys = sqliteTable(
     ),
     agentIndex: index("agent_keys_agent_id_idx").on(table.agentId),
     keyHashIndex: uniqueIndex("agent_keys_key_hash_idx").on(table.keyHash),
+  }),
+);
+
+export const toolPasskeys = sqliteTable(
+  "tool_passkeys",
+  {
+    id: id(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    toolId: text("tool_id")
+      .notNull()
+      .references(() => tools.id, { onDelete: "cascade" }),
+    agentId: text("agent_id").references(() => agents.id, {
+      onDelete: "cascade",
+    }),
+    label: text("label").notNull().default("AgentKey"),
+    rpId: text("rp_id").notNull(),
+    credentialId: text("credential_id").notNull(),
+    userHandle: text("user_handle").notNull().default(""),
+    userName: text("user_name"),
+    userDisplayName: text("user_display_name"),
+    algorithm: integer("algorithm").notNull().default(-7),
+    publicKeyFingerprint: text("public_key_fingerprint").notNull(),
+    privateKeyEncrypted: text("private_key_encrypted").notNull(),
+    isResidentCredential: integer("is_resident_credential", { mode: "boolean" })
+      .notNull()
+      .default(true),
+    backupEligibility: integer("backup_eligibility", { mode: "boolean" })
+      .notNull()
+      .default(true),
+    backupState: integer("backup_state", { mode: "boolean" })
+      .notNull()
+      .default(true),
+    signCount: integer("sign_count").notNull().default(0),
+    enrolledByActorType: text("enrolled_by_actor_type", {
+      enum: auditActorTypeEnum.enumValues,
+    })
+      .notNull()
+      .default("agent"),
+    enrolledByActorId: text("enrolled_by_actor_id").notNull(),
+    enrolledByActorLabel: text("enrolled_by_actor_label").notNull(),
+    lastUsedAt: date("last_used_at"),
+    createdAt: requiredDate("created_at"),
+    updatedAt: requiredDate("updated_at"),
+  },
+  (table) => ({
+    organizationIndex: index("tool_passkeys_organization_id_idx").on(
+      table.organizationId,
+    ),
+    toolIndex: index("tool_passkeys_tool_id_idx").on(table.toolId),
+    agentIndex: index("tool_passkeys_agent_id_idx").on(table.agentId),
+    toolCredentialIndex: uniqueIndex("tool_passkeys_tool_credential_idx").on(
+      table.organizationId,
+      table.toolId,
+      table.credentialId,
+    ),
   }),
 );
 

@@ -15,8 +15,9 @@ You have access to AgentKey, a central service that manages your credentials for
 ### Credential response
 The `/credentials` endpoint returns:
 - `credential` — the API key/token string, or a structured `{"username", "password"}` object when `auth_type` is `login`
-- `auth_type` — how to authenticate (`api_key`, `login`, `oauth_token`, `bot_token`, `other`)
+- `auth_type` — how to authenticate (`api_key`, `login`, `passkey`, `email_otp`, `oauth_token`, `bot_token`, `json_bundle`, `service_account`, `connection_uri`, `other`)
 - `otp` — *(when 2FA/TOTP is configured)* live computed `{"code", "expires_in_seconds", "period_seconds", "next_code"}` (or call `GET /api/tools/{tool_id}/otp` for a fresh code)
+- `passkeys` — *(when WebAuthn passkeys are enrolled)* list of passkeys including `cdp_credential` for Chromium CDP `WebAuthn.addCredential`, plus autonomous endpoints `GET/POST /api/tools/{tool_id}/passkeys`, `POST /api/tools/{tool_id}/passkeys/counter` (monotonic `signCount` sync), and `POST /api/tools/{tool_id}/passkeys/assert` (vault-side WebAuthn assertion signing)
 - `instructions` — **read this carefully**. It contains company-specific context: API base URLs, relevant IDs (channel IDs, repo URLs, project keys), conventions, and rules for how to use this tool in this organization.
 
 ### Important

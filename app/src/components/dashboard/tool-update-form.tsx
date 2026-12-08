@@ -10,6 +10,7 @@ import type {
   PendingInstructionSuggestionDetail,
   ToolInstructionHistoryEntry,
 } from "@/lib/services/tool-instructions";
+import type { PasskeySummary } from "@/lib/passkeys";
 import {
   detectPlaintextSecretInInstructions,
   serializeLoginCredential,
@@ -89,8 +90,44 @@ export function ToolUpdateForm({
     );
   const [restoreInstructionVersionId, setRestoreInstructionVersionId] =
     useState<string | null>(null);
+  const [passkeys, setPasskeys] = useState<PasskeySummary[]>([]);
+  const [loadedPasskeysToolId, setLoadedPasskeysToolId] = useState<string | null>(
+    null,
+  );
+  const [passkeysError, setPasskeysError] = useState<string | null>(null);
+  const passkeysLoading = loadedPasskeysToolId !== tool.id && !passkeysError;
   const instructionsRef = useRef<HTMLTextAreaElement | null>(null);
   const secretWarning = detectPlaintextSecretInInstructions(instructionsValue);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    fetch(`/api/admin/tools/${tool.id}/passkeys`)
+      .then(async (res) => {
+        const body = await res.json().catch(() => null);
+        if (!res.ok) {
+          throw new Error(getErrorMessage(body));
+        }
+        const data = unwrapResponseData<{ passkeys: PasskeySummary[] }>(body);
+        if (!cancelled) {
+          setPasskeys(Array.isArray(data?.passkeys) ? data.passkeys : []);
+          setPasskeysError(null);
+          setLoadedPasskeysToolId(tool.id);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setPasskeysError(
+            err instanceof Error ? err.message : "Could not load passkeys.",
+          );
+          setLoadedPasskeysToolId(tool.id);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [tool.id]);
 
   useEffect(() => {
     if (!autoFocusInstructions || !instructionsRef.current) {
@@ -228,6 +265,7 @@ export function ToolUpdateForm({
           >
             <option value="api_key">API key</option>
             <option value="login">Login (username + password)</option>
+            <option value="passkey">Passkey (WebAuthn / FIDO2)</option>
             <option value="email_otp">Passwordless (email OTP)</option>
             <option value="oauth_token">OAuth token</option>
             <option value="bot_token">Bot token</option>
@@ -411,6 +449,7 @@ export function ToolUpdateForm({
             <div className="grid gap-1.5 text-sm text-on-surface-variant">
               <label htmlFor={`credential-${tool.id}`}>Rotate shared credential</label>
               {authType === "oauth_token" ||
+              authType === "passkey" ||
               authType === "email_otp" ||
               authType === "json_bundle" ||
               authType === "service_account" ||
@@ -498,6 +537,80 @@ export function ToolUpdateForm({
           </div>
         </>
       ) : null}
+      <div className="space-y-2 border border-white/10 bg-surface p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-medium text-on-surface">
+            <span>WebAuthn Passkeys</span>
+            {passkeys.length > 0 ? (
+              <span className="border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-emerald-300">
+                {passkeys.length} enrolled
+              </span>
+            ) : (
+              <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-variant/60">
+                autonomous enrollment ready
+              </span>
+            )}
+          </div>
+        </div>
+        {passkeysLoading ? (
+          <p className="text-xs text-on-surface-variant">Loading passkeys...</p>
+        ) : passkeysError ? (
+          <p className="text-xs text-rose-300">{passkeysError}</p>
+        ) : passkeys.length === 0 ? (
+          <p className="text-xs text-on-surface-variant/70">
+            No passkeys enrolled yet. Approved agents can create and save passkeys autonomously via{" "}
+            <code className="font-mono text-primary">
+              POST /api/tools/{tool.id}/passkeys
+            </code>
+            .
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {passkeys.map((pk) => (
+              <div
+                key={pk.id}
+                className="flex flex-wrap items-center justify-between gap-2 border border-white/10 bg-surface-container px-3 py-2 text-xs"
+              >
+                <div className="space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2 font-medium text-on-surface">
+                    <span>{pk.label}</span>
+                    <span className="font-mono text-[11px] text-primary">
+                      {pk.rp_id}
+                    </span>
+                    {pk.user_name ? (
+                      <span className="font-mono text-[11px] text-on-surface-variant">
+                        ({pk.user_name})
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="font-mono text-[10px] text-on-surface-variant/70">
+                    counter {pk.sign_count} · key {pk.public_key_fingerprint.slice(0, 12)} · by {pk.enrolled_by_actor_label}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setPasskeysError(null);
+                    const res = await fetch(
+                      `/api/admin/tools/${tool.id}/passkeys/${pk.id}`,
+                      { method: "DELETE" },
+                    );
+                    if (!res.ok) {
+                      const body = await res.json().catch(() => null);
+                      setPasskeysError(getErrorMessage(body));
+                      return;
+                    }
+                    setPasskeys((prev) => prev.filter((item) => item.id !== pk.id));
+                  }}
+                  className="border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-[11px] text-rose-200 transition-colors hover:bg-rose-500/20"
+                >
+                  Revoke
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
       {error ? <p className="text-sm text-rose-300">{error}</p> : null}
       {saved ? (
         <p className="text-sm text-emerald-400">Changes saved.</p>

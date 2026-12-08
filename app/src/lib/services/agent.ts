@@ -13,6 +13,12 @@ import {
 } from "@/lib/services/notifications";
 import { suggestToolInstruction as createToolInstructionSuggestion } from "@/lib/services/tool-instructions";
 import { suggestTool as createToolSuggestion } from "@/lib/services/tool-suggestions";
+import {
+  decryptPasskeysForAgent,
+  filterVisiblePasskeyRows,
+  queryToolPasskeysByToolSafe,
+  queryToolPasskeysForOrgSafe,
+} from "@/lib/services/passkeys";
 import { generateTotpSnapshot } from "@/lib/totp-server";
 import { isUuid } from "@/lib/validation";
 
@@ -71,7 +77,7 @@ export async function listToolsForAgent(
   agentId: string,
 ) {
   const db = getDb();
-  const [toolRows, grantRows] = await Promise.all([
+  const [toolRows, grantRows, passkeyRows] = await Promise.all([
     db.query.tools.findMany({
       where: eq(tools.organizationId, organizationId),
       orderBy: desc(tools.createdAt),
@@ -82,12 +88,24 @@ export async function listToolsForAgent(
         eq(accessGrants.agentId, agentId),
       ),
     }),
+    queryToolPasskeysForOrgSafe(db, organizationId),
   ]);
 
   const grantByTool = new Map(grantRows.map((grant) => [grant.toolId, grant]));
+  const passkeysByTool = new Map<string, typeof passkeyRows>();
+  for (const pk of passkeyRows) {
+    const list = passkeysByTool.get(pk.toolId) ?? [];
+    list.push(pk);
+    passkeysByTool.set(pk.toolId, list);
+  }
 
   return toolRows.map((tool) => {
     const grant = grantByTool.get(tool.id);
+    const visiblePasskeys = filterVisiblePasskeyRows(
+      passkeysByTool.get(tool.id) ?? [],
+      tool.credentialMode,
+      agentId,
+    );
 
     return {
       id: tool.id,
@@ -101,6 +119,8 @@ export async function listToolsForAgent(
           ? tool.totpSecretEncrypted
           : grant?.totpSecretEncrypted,
       ),
+      passkey_configured: visiblePasskeys.length > 0,
+      passkey_count: visiblePasskeys.length,
       your_access: grant?.status ?? "none",
       denial_reason: grant?.denialReason ?? undefined,
     };
@@ -332,7 +352,13 @@ export async function getCredentialForAgent(
       ? tool.credentialEncrypted
       : grant.credentialEncrypted;
 
-  if (!credentialEncrypted) {
+  const visiblePasskeyRows = filterVisiblePasskeyRows(
+    await queryToolPasskeysByToolSafe(db, organizationId, resolvedToolId),
+    tool.credentialMode,
+    agentId,
+  );
+
+  if (!credentialEncrypted && visiblePasskeyRows.length === 0) {
     await logBestEffortAgentAudit({
       organizationId,
       actorType: "agent",
@@ -345,10 +371,20 @@ export async function getCredentialForAgent(
         agentId,
         toolId: resolvedToolId,
         toolName: tool.name,
-        reason: "credential_not_configured",
+        reason:
+          tool.authType === "passkey"
+            ? "passkey_not_configured"
+            : "credential_not_configured",
         ...formatRequestAuditMetadata(requestMetadata),
       },
     });
+    if (tool.authType === "passkey") {
+      throw new AppError(
+        "No passkey is enrolled for this tool yet.",
+        409,
+        `Enroll a passkey via POST /api/tools/${resolvedToolId}/passkeys after WebAuthn creation.`,
+      );
+    }
     throw new AppError("Credential is not configured.", 500);
   }
 
@@ -380,7 +416,20 @@ export async function getCredentialForAgent(
     );
   }
 
-  const credential = decryptSecret(credentialEncrypted);
+  const passkeys =
+    visiblePasskeyRows.length > 0
+      ? decryptPasskeysForAgent(visiblePasskeyRows)
+      : undefined;
+
+  const credential = credentialEncrypted
+    ? decryptSecret(credentialEncrypted)
+    : JSON.stringify({
+        auth_flow: "passkey",
+        rp_id: passkeys?.[0]?.rp_id ?? null,
+        ...(passkeys?.[0]?.user_name
+          ? { username: passkeys[0].user_name }
+          : {}),
+      });
   const totpSecretEncrypted =
     tool.credentialMode === "shared"
       ? tool.totpSecretEncrypted
@@ -401,6 +450,7 @@ export async function getCredentialForAgent(
       agentId,
       toolId: resolvedToolId,
       toolName: tool.name,
+      ...(passkeys ? { passkeyCount: passkeys.length } : {}),
       ...formatRequestAuditMetadata(requestMetadata),
     },
   });
@@ -413,6 +463,7 @@ export async function getCredentialForAgent(
     authMetadata: tool.authMetadata ?? null,
     credential,
     otp,
+    passkeys,
     instructions: tool.instructions ?? "",
   };
 }

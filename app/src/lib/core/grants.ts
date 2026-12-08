@@ -47,8 +47,12 @@ export function assertGrantCanBeRequested(existing?: GrantSnapshot | null) {
   }
 }
 
-export function assertApprovalInput(mode: ToolCredentialMode, credential?: string) {
-  if (mode === "per_agent" && !credential?.trim()) {
+export function assertApprovalInput(
+  mode: ToolCredentialMode,
+  credential?: string,
+  authType?: string,
+) {
+  if (mode === "per_agent" && authType !== "passkey" && !credential?.trim()) {
     throw new AppError("Per-agent tools require a credential during approval.", 400);
   }
 }

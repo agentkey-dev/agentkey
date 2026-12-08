@@ -75,7 +75,7 @@ export function withCredentialMode(
 }
 
 export function canContinueFromGuideStep(form: ToolSetupFormState) {
-  if (form.credentialMode === "per_agent") {
+  if (form.credentialMode === "per_agent" || form.authType === "passkey") {
     return true;
   }
 

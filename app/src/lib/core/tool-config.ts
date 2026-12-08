@@ -46,6 +46,7 @@ const importedToolSchema = z
     instructions: z.string().trim().max(16000).default(""),
     credentialConfigured: z.boolean().optional(),
     totpConfigured: z.boolean().optional(),
+    passkeyConfigured: z.boolean().optional(),
   })
   .transform((value) => ({
     key: value.key,
@@ -71,6 +72,7 @@ export type ExportedToolConfig = {
   instructions: string;
   credentialConfigured: boolean;
   totpConfigured?: boolean;
+  passkeyConfigured?: boolean;
 };
 
 export type ToolCatalogDocument = {
