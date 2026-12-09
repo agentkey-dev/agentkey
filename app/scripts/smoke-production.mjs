@@ -175,6 +175,35 @@ async function main() {
     });
   }
 
+  const loginSecretPath = "/api/admin/tools/11111111-2222-4333-8444-555555555555/login-credential";
+  await assertStatus(loginSecretPath, [403], {
+    method: "POST",
+    headers: {
+      Origin: "https://untrusted.invalid",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ field: "password" }),
+  });
+  await assertStatus(loginSecretPath, [403], {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer sk_steward_smoke_rejected",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ field: "password" }),
+  });
+  const unauthLoginSecretRes = await assertStatus(loginSecretPath, [401], {
+    method: "POST",
+    headers: {
+      Origin: new URL(baseUrl).origin,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ field: "password" }),
+  });
+  if (!unauthLoginSecretRes.headers.get("cache-control")?.includes("no-store")) {
+    throw new Error(`${loginSecretPath} must prevent caching of authentication responses.`);
+  }
+
   const callbackResponse = await assertStatus("/api/auth/callback", [303], {
     method: "POST",
     headers: {

@@ -37,6 +37,22 @@ function getMetadataContext(event: {
     case "grant.revoked":
     case "credential.vended":
       return toolName ? `Tool: ${toolName}` : null;
+    case "credential.admin_accessed": {
+      const fieldLabel =
+        m.field === "username"
+          ? "username"
+          : m.field === "password"
+            ? "password"
+            : m.field === "otp"
+              ? "2FA code"
+              : "credential";
+      const verb = m.mode === "reveal" ? "Revealed" : "Copied";
+      const agentSuffix =
+        typeof m.agentName === "string" ? ` (${m.agentName})` : "";
+      return toolName
+        ? `${verb} ${fieldLabel} for "${toolName}"${agentSuffix}`
+        : `${verb} ${fieldLabel}${agentSuffix}`;
+    }
     case "tool_suggestion.created":
     case "tool_suggestion.supported":
     case "tool_suggestion.dismissed":

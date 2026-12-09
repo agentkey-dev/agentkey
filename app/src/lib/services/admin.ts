@@ -27,7 +27,7 @@ import {
   type ExistingToolConfigSnapshot,
   type ToolCatalogFormat,
 } from "@/lib/core/tool-config";
-import { encryptSecret } from "@/lib/crypto";
+import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { getOrganizationOnboardingState } from "@/lib/dashboard-onboarding";
 import { getDb, runDbMutation, type DbScope } from "@/lib/db/client";
 import {
@@ -69,7 +69,11 @@ import {
   queryToolPasskeysByToolSafe,
   queryToolPasskeysForOrgSafe,
 } from "@/lib/services/passkeys";
-import { normalizeTotpSecretForStorage } from "@/lib/totp";
+import {
+  extractLoginCredentialFields,
+  normalizeTotpSecretForStorage,
+} from "@/lib/totp";
+import { generateTotpSnapshot } from "@/lib/totp-server";
 
 type Actor = {
   actorId: string;
@@ -239,6 +243,7 @@ function toToolCatalogItem(
     rotationPolicy: tool.rotationPolicy ?? "periodic",
     authMetadata: tool.authMetadata ?? null,
     credentialMode: tool.credentialMode,
+    credentialConfigured: Boolean(tool.credentialEncrypted),
     totpConfigured: Boolean(tool.totpSecretEncrypted),
     passkeyConfigured: passkeyCount > 0,
     passkeyCount,
@@ -2264,6 +2269,169 @@ export async function getRecentToolActivity(
     createdAt: event.createdAt,
       actorLabel: event.actorLabel,
     }));
+}
+
+export type AdminLoginCredentialField = "username" | "password" | "otp";
+export type AdminLoginCredentialAccessMode = "copy" | "reveal";
+
+export async function getLoginCredentialFieldForAdmin(
+  organizationId: string,
+  toolId: string,
+  input: {
+    field: AdminLoginCredentialField;
+    mode?: AdminLoginCredentialAccessMode;
+    agentId?: string;
+  },
+  actor: {
+    actorId: string;
+    actorEmail: string;
+    actorType: "human";
+  },
+  requestMetadata?: {
+    ip: string | null;
+    userAgent: string | null;
+  },
+) {
+  if (actor.actorType !== "human") {
+    throw new AppError(
+      "Only authenticated human admins can access login credentials.",
+      403,
+    );
+  }
+
+  const db = getDb();
+  const tool = await db.query.tools.findFirst({
+    where: and(
+      eq(tools.id, toolId),
+      eq(tools.organizationId, organizationId),
+    ),
+  });
+
+  if (!tool) {
+    throw new AppError("Tool not found.", 404);
+  }
+
+  if (tool.authType !== "login") {
+    throw new AppError(
+      "Admin credential copy is only available for login (username + password) tools.",
+      400,
+    );
+  }
+
+  let credentialEncrypted: string | null = null;
+  let totpSecretEncrypted: string | null = null;
+  let resolvedAgent: { id: string; name: string } | null = null;
+
+  if (tool.credentialMode === "shared") {
+    if (input.agentId) {
+      throw new AppError(
+        "Shared login tools do not use per-agent credentials.",
+        400,
+      );
+    }
+    credentialEncrypted = tool.credentialEncrypted;
+    totpSecretEncrypted = tool.totpSecretEncrypted;
+  } else {
+    if (!input.agentId) {
+      throw new AppError(
+        "Select an approved agent to access its per-agent login credential.",
+        400,
+      );
+    }
+
+    const [grant, agent] = await Promise.all([
+      db.query.accessGrants.findFirst({
+        where: and(
+          eq(accessGrants.organizationId, organizationId),
+          eq(accessGrants.agentId, input.agentId),
+          eq(accessGrants.toolId, tool.id),
+        ),
+      }),
+      db.query.agents.findFirst({
+        where: and(
+          eq(agents.id, input.agentId),
+          eq(agents.organizationId, organizationId),
+        ),
+      }),
+    ]);
+
+    if (!agent || !grant || grant.status !== "approved") {
+      throw new AppError(
+        "No approved login credential found for this agent.",
+        404,
+      );
+    }
+
+    credentialEncrypted = grant.credentialEncrypted;
+    totpSecretEncrypted = grant.totpSecretEncrypted;
+    resolvedAgent = { id: agent.id, name: agent.name };
+  }
+
+  let resolvedValue: string;
+  let expiresInSeconds: number | undefined;
+
+  if (input.field === "otp") {
+    if (!totpSecretEncrypted) {
+      throw new AppError("2FA / TOTP is not configured for this login.", 404);
+    }
+    const otp = generateTotpSnapshot(decryptSecret(totpSecretEncrypted));
+    resolvedValue = otp.code;
+    expiresInSeconds = otp.expires_in_seconds;
+  } else {
+    if (!credentialEncrypted) {
+      throw new AppError(
+        "No login credential is stored for this tool yet.",
+        404,
+      );
+    }
+    const decrypted = decryptSecret(credentialEncrypted);
+    const loginFields = extractLoginCredentialFields(decrypted);
+    const candidate =
+      input.field === "username" ? loginFields.username : loginFields.password;
+
+    if (!candidate) {
+      throw new AppError(
+        input.field === "username"
+          ? "No username or email is stored on this login credential."
+          : "No password is stored on this login credential.",
+        404,
+      );
+    }
+
+    resolvedValue = candidate;
+  }
+
+  const accessMode: AdminLoginCredentialAccessMode = input.mode ?? "copy";
+
+  // Fail closed: the secret is never returned unless the audit entry commits.
+  await appendAuditLog({
+    organizationId,
+    actorType: "human",
+    actorId: actor.actorId,
+    actorLabel: actor.actorEmail,
+    action: "credential.admin_accessed",
+    targetType: "tool",
+    targetId: tool.id,
+    metadata: {
+      toolId: tool.id,
+      toolName: tool.name,
+      field: input.field,
+      mode: accessMode,
+      credentialMode: tool.credentialMode,
+      ...(resolvedAgent
+        ? { agentId: resolvedAgent.id, agentName: resolvedAgent.name }
+        : {}),
+      ip: requestMetadata?.ip?.slice(0, 45) ?? null,
+      userAgent: requestMetadata?.userAgent?.slice(0, 256) ?? null,
+    },
+  });
+
+  return {
+    toolId: tool.id,
+    field: input.field,
+    value: resolvedValue,
+    ...(expiresInSeconds !== undefined ? { expiresInSeconds } : {}),
+  };
 }
 
 export async function getRecentAgentActivity(

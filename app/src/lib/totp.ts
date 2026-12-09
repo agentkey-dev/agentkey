@@ -233,8 +233,14 @@ export function parseLoginCredential(
       typeof (parsed as Record<string, unknown>).password === "string"
     ) {
       const record = parsed as Record<string, unknown>;
+      const username =
+        typeof record.username === "string"
+          ? record.username
+          : typeof record.email === "string"
+            ? record.email
+            : "";
       return {
-        username: typeof record.username === "string" ? record.username : "",
+        username,
         password: record.password as string,
       };
     }
@@ -243,6 +249,41 @@ export function parseLoginCredential(
   }
 
   return null;
+}
+
+export function extractLoginCredentialFields(
+  raw: string,
+): LoginCredentialPayload {
+  const parsed = parseLoginCredential(raw);
+  if (parsed) {
+    return parsed;
+  }
+
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("{")) {
+    try {
+      const obj = JSON.parse(trimmed) as unknown;
+      if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+        const record = obj as Record<string, unknown>;
+        const username =
+          typeof record.username === "string"
+            ? record.username
+            : typeof record.email === "string"
+              ? record.email
+              : "";
+        const password =
+          typeof record.password === "string" ? record.password : "";
+        return { username, password };
+      }
+    } catch {
+      // treat a non-JSON password that happens to start with '{' as raw password
+    }
+  }
+
+  return {
+    username: "",
+    password: raw,
+  };
 }
 
 const JSON_PARSED_AUTH_TYPES = new Set([

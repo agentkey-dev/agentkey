@@ -285,6 +285,10 @@ export default function SecurityPage() {
             <li>Access requests and their justifications</li>
             <li>Approvals and denials (with who decided and when)</li>
             <li>Credential fetches (which agent, which tool, when)</li>
+            <li>
+              Admin login credential copies and reveals (which admin, which
+              tool, which field, when)
+            </li>
             <li>Credential rotations</li>
             <li>Access revocations</li>
           </ul>
@@ -315,7 +319,8 @@ export default function SecurityPage() {
             </strong>{" "}
             The AI features operate exclusively on metadata and public
             information. There is a hard boundary in the codebase between
-            credential decryption (which only happens during agent API calls)
+            credential decryption (which only happens on demand for authorized
+            agent API calls and audited human-admin login credential actions)
             and AI feature processing.
           </p>
 
@@ -541,11 +546,13 @@ export default function SecurityPage() {
           <ul className="list-inside list-disc space-y-2 pl-4">
             <li>
               We do not access decrypted credentials for any purpose other than
-              vending them to authorized agents
+              vending them to authorized agents (and on-demand, audited login
+              credential retrieval by signed-in organization admins)
             </li>
             <li>
-              We do not have a &quot;back door&quot; or administrative access to
-              view your credentials in plaintext
+              Platform operators do not have a &quot;back door&quot; or
+              administrative access to view your organization&apos;s credentials
+              in plaintext
             </li>
             <li>We do not log credential values in application logs</li>
             <li>

@@ -16,6 +16,7 @@ import { getActionLabel } from "@/lib/audit-labels";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { TimeAgo } from "@/components/dashboard/time-ago";
 import { ToolCreateForm } from "@/components/dashboard/tool-create-form";
+import { ToolLoginVaultCard } from "@/components/dashboard/tool-login-vault-card";
 import { ToolLogo } from "@/components/dashboard/tool-logo";
 import { ToolUpdateForm } from "@/components/dashboard/tool-update-form";
 import type { AgentCatalogItem } from "@/lib/agent-catalog";
@@ -1064,6 +1065,7 @@ export function ToolCatalogShell({
     useState(false);
   const [instructionHistoryRefreshKey, setInstructionHistoryRefreshKey] =
     useState(0);
+  const [activityRefreshKey, setActivityRefreshKey] = useState(0);
   const [activityError, setActivityError] = useState<string | null>(null);
   const [isActivityLoading, setIsActivityLoading] = useState(false);
   const [showEditTool, setShowEditTool] = useState(false);
@@ -1258,7 +1260,7 @@ export function ToolCatalogShell({
     return () => {
       cancelled = true;
     };
-  }, [selectedToolId]);
+  }, [activityRefreshKey, selectedToolId]);
 
   useEffect(() => {
     if (!selectedToolId) {
@@ -1736,6 +1738,16 @@ export function ToolCatalogShell({
                     </>
                   ) : null}
                 </div>
+
+                {selectedTool.authType === "login" ? (
+                  <ToolLoginVaultCard
+                    key={selectedTool.id}
+                    tool={selectedTool}
+                    onAccessed={() =>
+                      setActivityRefreshKey((current) => current + 1)
+                    }
+                  />
+                ) : null}
 
                 <ToolAgentsPanel
                   key={selectedTool.id}

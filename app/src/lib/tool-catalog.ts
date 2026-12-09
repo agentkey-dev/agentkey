@@ -27,6 +27,7 @@ export type ToolCatalogItem = {
   rotationPolicy?: ToolRotationPolicy;
   authMetadata?: ToolAuthMetadata | null;
   credentialMode: ToolCredentialMode;
+  credentialConfigured?: boolean;
   totpConfigured?: boolean;
   passkeyConfigured?: boolean;
   passkeyCount?: number;

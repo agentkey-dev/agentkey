@@ -390,3 +390,11 @@ export const assertPasskeySchema = z.object({
   challenge: z.string().trim().min(1).max(512),
   userVerification: z.enum(["required", "preferred", "discouraged"]).optional(),
 });
+
+export const adminLoginCredentialAccessSchema = z
+  .object({
+    field: z.enum(["username", "password", "otp"]),
+    mode: z.enum(["copy", "reveal"]).default("copy"),
+    agentId: z.string().uuid().optional(),
+  })
+  .strict();

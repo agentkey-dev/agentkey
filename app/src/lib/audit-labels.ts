@@ -30,6 +30,7 @@ const ACTION_LABELS: Record<string, string> = {
   "grant.revoked": "Access revoked",
   "credential.vended": "Credential fetched",
   "credential.refused": "Credential fetch refused",
+  "credential.admin_accessed": "Login credential accessed by admin",
   "otp.vended": "OTP code generated",
   "otp.refused": "OTP code refused",
 };

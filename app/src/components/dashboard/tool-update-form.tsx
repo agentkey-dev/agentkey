@@ -164,6 +164,18 @@ export function ToolUpdateForm({
         const form = event.currentTarget;
         const formData = new FormData(form);
         const rawCredential = String(formData.get("credential") ?? "");
+        const hasPartialLoginRotation =
+          tool.credentialMode === "shared" &&
+          authType === "login" &&
+          Boolean(loginUsername.trim()) !== Boolean(loginPassword);
+
+        if (hasPartialLoginRotation) {
+          setError(
+            "Enter both username/email and password to rotate a login credential, or leave both blank to keep the current one.",
+          );
+          return;
+        }
+
         const resolvedCredential =
           authType === "login" && loginUsername.trim() && loginPassword
             ? serializeLoginCredential({

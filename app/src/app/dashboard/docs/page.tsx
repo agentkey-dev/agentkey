@@ -754,6 +754,15 @@ Rules:
                     </td>
                   </tr>
                   <tr>
+                    <td className="px-4 py-3 font-mono text-primary">POST</td>
+                    <td className="px-4 py-3 font-mono text-on-surface">
+                      /api/admin/tools/&#123;id&#125;/login-credential
+                    </td>
+                    <td className="px-4 py-3 text-on-surface-variant">
+                      Retrieve a single login field (username, password, or live 2FA code) on demand (human browser session only, audited)
+                    </td>
+                  </tr>
+                  <tr>
                     <td className="px-4 py-3 font-mono text-rose-400">
                       DELETE
                     </td>
