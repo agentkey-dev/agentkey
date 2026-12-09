@@ -1,11 +1,16 @@
 import { requireAgentRequestContext } from "@/lib/auth/agent";
 import {
   agentCorsPreflight,
+  getRequestMetadata,
   handleAgentRouteError,
   jsonSuccess,
   withAgentCors,
 } from "@/lib/http";
-import { enforceRateLimit } from "@/lib/ratelimit";
+import {
+  buildAgentRateLimitAudit,
+  enforceRateLimit,
+  getAgentRateLimitSubject,
+} from "@/lib/ratelimit";
 import { listToolsForAgent } from "@/lib/services/agent";
 
 const AGENT_ME_METHODS = ["GET"] as const;
@@ -17,7 +22,12 @@ export async function OPTIONS(request: Request) {
 export async function GET(request: Request) {
   try {
     const context = await requireAgentRequestContext(request);
-    const rlHeaders = await enforceRateLimit(context.agentId, "read");
+    const requestMetadata = getRequestMetadata(request, context.keyLabel);
+    const rlHeaders = await enforceRateLimit(
+      getAgentRateLimitSubject(context),
+      "read",
+      buildAgentRateLimitAudit(context, requestMetadata),
+    );
     const tools = await listToolsForAgent(
       context.organizationId,
       context.agentId,

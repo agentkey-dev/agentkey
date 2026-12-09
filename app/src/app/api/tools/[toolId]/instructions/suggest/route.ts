@@ -12,7 +12,7 @@ import {
   withAgentCors,
 } from "@/lib/http";
 import { getAppOrigin } from "@/lib/origin";
-import { enforceRateLimit } from "@/lib/ratelimit";
+import { buildAgentRateLimitAudit, enforceRateLimit } from "@/lib/ratelimit";
 import { suggestToolInstruction } from "@/lib/services/agent";
 import {
   assertValidToolIdentifier,
@@ -41,7 +41,12 @@ export async function POST(
     const { toolId } = await context.params;
     assertValidToolIdentifier(toolId, "Tool ID");
     const agentContext = await requireAgentRequestContext(request);
-    const rlHeaders = await enforceRateLimit(agentContext.agentId, "request");
+    const requestMetadata = getRequestMetadata(request, agentContext.keyLabel);
+    const rlHeaders = await enforceRateLimit(
+      agentContext.agentId,
+      "request",
+      buildAgentRateLimitAudit(agentContext, requestMetadata, toolId),
+    );
     const parsed = await readJsonBody(
       request,
       suggestToolInstructionSchema,
@@ -55,7 +60,7 @@ export async function POST(
       parsed,
       agentContext.agentName,
       getAppOrigin(),
-      getRequestMetadata(request, agentContext.keyLabel),
+      requestMetadata,
     );
 
     if (result.outcome === "dismissed") {

@@ -7,10 +7,12 @@ import {
   AppError,
   getClientIp,
   getRequestMetadata,
+  handleAgentRouteError,
   jsonData,
   readJsonBody,
   sanitizeCallerContext,
 } from "@/lib/http";
+import { RateLimitError } from "@/lib/ratelimit";
 import {
   assertValidToolIdentifier,
   assignToolToAgentSchema,
@@ -134,6 +136,28 @@ test("agent CORS preflight returns allow headers for approved origins", async ()
     assert.equal(
       response.headers.get("Access-Control-Allow-Methods"),
       "GET, POST, OPTIONS",
+    );
+    assert.match(
+      response.headers.get("Access-Control-Expose-Headers") ?? "",
+      /\bRetry-After\b/,
+    );
+
+    const rateLimited = handleAgentRouteError(
+      request,
+      new RateLimitError("Rate limit exceeded. Slow down and retry later.", {
+        "Retry-After": "42",
+        "X-RateLimit-Limit": "60",
+        "X-RateLimit-Remaining": "0",
+        "X-RateLimit-Reset": "1700000042000",
+        "X-RateLimit-Policy": "60;w=60",
+      }),
+      ["GET"],
+    );
+    assert.equal(rateLimited.status, 429);
+    assert.equal(rateLimited.headers.get("Retry-After"), "42");
+    assert.match(
+      rateLimited.headers.get("Access-Control-Expose-Headers") ?? "",
+      /\bRetry-After\b/,
     );
   } finally {
     process.env.AGENT_CORS_ORIGINS = previousOrigins;

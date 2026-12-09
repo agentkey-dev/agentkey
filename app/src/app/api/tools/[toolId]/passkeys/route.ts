@@ -9,7 +9,11 @@ import {
   readJsonBody,
   withAgentCors,
 } from "@/lib/http";
-import { enforceRateLimit } from "@/lib/ratelimit";
+import {
+  buildAgentRateLimitAudit,
+  enforceRateLimit,
+  getAgentRateLimitSubject,
+} from "@/lib/ratelimit";
 import {
   enrollPasskeyForAgent,
   getPasskeysForAgent,
@@ -41,8 +45,13 @@ export async function GET(
     const { toolId } = await context.params;
     assertValidToolIdentifier(toolId, "Tool ID");
     const agentContext = await requireAgentRequestContext(request);
+    const requestMetadata = getRequestMetadata(request, agentContext.keyLabel);
     const rlHeaders = {
-      ...(await enforceRateLimit(agentContext.agentId, "credential")),
+      ...(await enforceRateLimit(
+        getAgentRateLimitSubject(agentContext),
+        "credential",
+        buildAgentRateLimitAudit(agentContext, requestMetadata, toolId),
+      )),
       ...NO_STORE_HEADERS,
     };
     const result = await getPasskeysForAgent(
@@ -50,7 +59,7 @@ export async function GET(
       agentContext.agentId,
       toolId,
       agentContext.agentName,
-      getRequestMetadata(request, agentContext.keyLabel),
+      requestMetadata,
     );
 
     return withAgentCors(
@@ -83,8 +92,13 @@ export async function POST(
     const { toolId } = await context.params;
     assertValidToolIdentifier(toolId, "Tool ID");
     const agentContext = await requireAgentRequestContext(request);
+    const requestMetadata = getRequestMetadata(request, agentContext.keyLabel);
     const rlHeaders = {
-      ...(await enforceRateLimit(agentContext.agentId, "credential")),
+      ...(await enforceRateLimit(
+        getAgentRateLimitSubject(agentContext),
+        "credential",
+        buildAgentRateLimitAudit(agentContext, requestMetadata, toolId),
+      )),
       ...NO_STORE_HEADERS,
     };
     const parsed = await readJsonBody(
@@ -98,7 +112,7 @@ export async function POST(
       toolId,
       parsed,
       agentContext.agentName,
-      getRequestMetadata(request, agentContext.keyLabel),
+      requestMetadata,
     );
 
     return withAgentCors(

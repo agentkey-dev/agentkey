@@ -531,12 +531,21 @@ test("detectVendAnomalies flags window and active 1h spikes against disjoint 7d 
         lastVendedAt: tRecent,
         vendsLast1h: 40,
       },
-      // 7. Refused events never trigger vend anomalies
+      // 7. Refused and rate-limit events never trigger vend anomalies
       {
         toolId: "tool-refused",
         toolName: "Locked API",
         caller: "(unattributed)",
         action: "credential.refused",
+        cnt: 900,
+        lastVendedAt: tRecent,
+        vendsLast1h: 120,
+      },
+      {
+        toolId: "tool-throttled",
+        toolName: "issue-tracker",
+        caller: "key=worker-a",
+        action: "rate_limit.exceeded",
         cnt: 900,
         lastVendedAt: tRecent,
         vendsLast1h: 120,
@@ -751,6 +760,15 @@ test("GET /api/admin/steward/radar exposes lastVendedAt, vendsLast1h, and vendAn
                   lastVendedAt: String(spikeTs),
                   vendsLast1h: 3,
                 },
+                {
+                  toolId: "issue-tracker",
+                  toolName: "issue-tracker",
+                  caller: "key=worker-a",
+                  action: "rate_limit.exceeded",
+                  cnt: 2,
+                  lastVendedAt: spikeTs,
+                  vendsLast1h: 2,
+                },
               ],
             };
           }
@@ -850,6 +868,14 @@ test("GET /api/admin/steward/radar exposes lastVendedAt, vendsLast1h, and vendAn
         cnt: 12,
         lastVendedAt: "2026-06-15T08:07:20.000Z",
         vendsLast1h: 3,
+      },
+      {
+        tool_name: "issue-tracker",
+        caller: "key=worker-a",
+        action: "rate_limit.exceeded",
+        cnt: 2,
+        lastVendedAt: "2026-06-15T08:07:20.000Z",
+        vendsLast1h: 2,
       },
     ]);
 

@@ -12,7 +12,7 @@ import {
   withAgentCors,
 } from "@/lib/http";
 import { getAppOrigin } from "@/lib/origin";
-import { enforceRateLimit } from "@/lib/ratelimit";
+import { buildAgentRateLimitAudit, enforceRateLimit } from "@/lib/ratelimit";
 import { suggestTool } from "@/lib/services/agent";
 import { suggestToolSchema } from "@/lib/validation";
 
@@ -33,7 +33,12 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const agentContext = await requireAgentRequestContext(request);
-    const rlHeaders = await enforceRateLimit(agentContext.agentId, "request");
+    const requestMetadata = getRequestMetadata(request, agentContext.keyLabel);
+    const rlHeaders = await enforceRateLimit(
+      agentContext.agentId,
+      "request",
+      buildAgentRateLimitAudit(agentContext, requestMetadata),
+    );
     const parsed = await readJsonBody(
       request,
       suggestToolSchema,
@@ -46,7 +51,7 @@ export async function POST(request: Request) {
       parsed,
       agentContext.agentName,
       getAppOrigin(),
-      getRequestMetadata(request, agentContext.keyLabel),
+      requestMetadata,
     );
 
     if (result.outcome === "existing_tool") {

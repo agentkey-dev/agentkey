@@ -708,7 +708,7 @@ export async function getStewardRadarSnapshot(
     db
       .select({
         toolId: auditLog.targetId,
-        toolName: sql<string | null>`json_extract(${auditLog.metadata}, '$.toolName')`,
+        toolName: sql<string | null>`coalesce(json_extract(${auditLog.metadata}, '$.toolName'), json_extract(${auditLog.metadata}, '$.toolIdentifier'))`,
         caller: sql<string>`coalesce(json_extract(${auditLog.metadata}, '$.caller'), '(unattributed)')`,
         action: auditLog.action,
         cnt: count(),
@@ -728,12 +728,13 @@ export async function getStewardRadarSnapshot(
             "credential.refused",
             "otp.refused",
             "passkey.refused",
+            "rate_limit.exceeded",
           ]),
         ),
       )
       .groupBy(
         auditLog.targetId,
-        sql`json_extract(${auditLog.metadata}, '$.toolName')`,
+        sql`coalesce(json_extract(${auditLog.metadata}, '$.toolName'), json_extract(${auditLog.metadata}, '$.toolIdentifier'))`,
         sql`coalesce(json_extract(${auditLog.metadata}, '$.caller'), '(unattributed)')`,
         auditLog.action,
       )

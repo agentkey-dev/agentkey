@@ -1069,24 +1069,26 @@ Rules:
               <tbody className="divide-y divide-white/5">
                 <tr>
                   <td className="px-4 py-3 font-mono text-on-surface">GET /api/tools, GET /api/me</td>
-                  <td className="px-4 py-3 text-on-surface-variant">120 requests per minute per agent</td>
+                  <td className="px-4 py-3 text-on-surface-variant">120 requests per minute per sub-key (or agent root key)</td>
                 </tr>
                 <tr>
                   <td className="px-4 py-3 font-mono text-on-surface">POST /request, POST /suggest</td>
-                  <td className="px-4 py-3 text-on-surface-variant">10 requests per hour per agent</td>
+                  <td className="px-4 py-3 text-on-surface-variant">10 requests per hour per agent (shared across sub-keys)</td>
                 </tr>
                 <tr>
-                  <td className="px-4 py-3 font-mono text-on-surface">GET /credentials</td>
-                  <td className="px-4 py-3 text-on-surface-variant">60 requests per minute per agent</td>
+                  <td className="px-4 py-3 font-mono text-on-surface">GET /credentials, /otp, /passkeys*</td>
+                  <td className="px-4 py-3 text-on-surface-variant">60 requests per minute per sub-key (or agent root key)</td>
                 </tr>
               </tbody>
             </table>
           </div>
           <p className="text-sm text-on-surface-variant">
             Every response includes <code className="text-xs text-primary">X-RateLimit-Limit</code>,{" "}
-            <code className="text-xs text-primary">X-RateLimit-Remaining</code>, and{" "}
-            <code className="text-xs text-primary">X-RateLimit-Reset</code> headers.
-            When the limit is exceeded, the API returns <code className="text-xs text-primary">429</code>.
+            <code className="text-xs text-primary">X-RateLimit-Remaining</code>,{" "}
+            <code className="text-xs text-primary">X-RateLimit-Reset</code>, and{" "}
+            <code className="text-xs text-primary">X-RateLimit-Policy</code> headers.
+            When the limit is exceeded, the API returns <code className="text-xs text-primary">429</code> with a{" "}
+            <code className="text-xs text-primary">Retry-After</code> header (seconds until reset).
           </p>
         </Section>
 
@@ -1108,7 +1110,7 @@ Rules:
               },
               {
                 q: "Agent gets 429 Too Many Requests",
-                a: "Rate limit exceeded. Check X-RateLimit-Reset header for when the limit resets. Reduce request frequency. Credentials don't change often — cache the response and re-fetch only when a request fails.",
+                a: "Rate limit exceeded. Check Retry-After (seconds until reset) or X-RateLimit-Reset before retrying. Sub-keys isolate read and credential buckets across parallel workers. Credentials change rarely - cache the response and re-fetch only when a request fails.",
               },
               {
                 q: "Webhook notifications aren't arriving",
