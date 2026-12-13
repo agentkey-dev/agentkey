@@ -103,6 +103,7 @@ export const createToolSchema = z
     authMetadata: toolAuthMetadataSchema.nullable().optional(),
     credentialMode: z.enum(["shared", "per_agent"]),
     credential: z.string().trim().optional(),
+    credentialExpiresAt: z.string().datetime().nullable().optional(),
     totpSecret: z.string().trim().max(500).optional(),
     instructions: z.string().trim().max(TOOL_INSTRUCTIONS_MAX_LENGTH).optional(),
     sourceSuggestionId: z.string().uuid().optional(),
@@ -125,6 +126,14 @@ export const createToolSchema = z
         code: "custom",
         message: "Per-agent tools cannot store a shared credential.",
         path: ["credential"],
+      });
+    }
+
+    if (value.credentialMode === "per_agent" && value.credentialExpiresAt) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Only shared credentials support an expiration date.",
+        path: ["credentialExpiresAt"],
       });
     }
 
@@ -228,6 +237,9 @@ export const dismissInstructionSuggestionSchema = z.object({
 });
 
 export const notificationSettingsSchema = z.object({
+  expiryEmail: z.boolean().optional(),
+  expirySlack: z.boolean().optional(),
+  expiryDiscord: z.boolean().optional(),
   slackWebhook: z.string().trim().optional(),
   discordWebhook: z.string().trim().optional(),
   clearSlack: z.boolean().optional(),

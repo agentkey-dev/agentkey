@@ -271,6 +271,65 @@ export async function requestAccess(
   return { requestId: grantId };
 }
 
+export async function reportRenewalFailureForAgent(
+  organizationId: string,
+  agentId: string,
+  toolId: string,
+  agentName: string,
+  requestMetadata: AgentRequestMetadata,
+  notify: (organizationId: string, toolId: string) => Promise<void>,
+) {
+  const db = getDb();
+  const tool = await findToolForAgent(db, organizationId, toolId);
+  const audit = {
+    organizationId,
+    actorType: "agent" as const,
+    actorId: agentId,
+    actorLabel: agentName,
+    targetType: "tool",
+    targetId: tool?.id ?? null,
+  };
+  const metadata = { agentId, toolId: audit.targetId, ...formatRequestAuditMetadata(requestMetadata) };
+  if (!tool) {
+    await logBestEffortAgentAudit({
+      ...audit,
+      action: "credential.renewal_report_refused",
+      metadata: { ...metadata, reason: "tool_not_found" },
+    });
+    throw new AppError("Tool not found.", 404);
+  }
+
+  const grant = await db.query.accessGrants.findFirst({
+    columns: { status: true },
+    where: and(
+      eq(accessGrants.organizationId, organizationId),
+      eq(accessGrants.agentId, agentId),
+      eq(accessGrants.toolId, tool.id),
+    ),
+  });
+  if (grant?.status !== "approved" || tool.credentialMode !== "shared") {
+    await logBestEffortAgentAudit({
+      ...audit,
+      action: "credential.renewal_report_refused",
+      metadata: {
+        ...metadata,
+        reason: grant?.status === "approved" ? "per_agent" : "grant_not_approved",
+      },
+    });
+    throw new AppError("Reporting requires approved access to a shared tool.", 403);
+  }
+
+  // The audit record queues delivery. Never include a provider response or
+  // change the credential, expiry, or grant in response to an agent report.
+  await appendAuditLog({ ...audit, action: "credential.renewal_failed", metadata });
+  try {
+    await notify(organizationId, tool.id);
+  } catch {
+    // The scheduled job can retry from the audit entry.
+  }
+  return tool.id;
+}
+
 export async function getCredentialForAgent(
   organizationId: string,
   agentId: string,

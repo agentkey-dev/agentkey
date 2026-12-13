@@ -17,7 +17,7 @@ export const DOCS_REFERENCE_ITEMS: DocsTocItem[] = [
   { href: "#usage-guides", label: "Writing usage guides" },
   { href: "#tool-suggestions", label: "Tool suggestions" },
   { href: "#instruction-suggestions", label: "Instruction suggestions" },
-  { href: "#webhooks", label: "Webhook notifications" },
+  { href: "#webhooks", label: "Alerts and stewards" },
   { href: "#schema-discovery", label: "Schema discovery" },
   { href: "#rate-limits", label: "Rate limits" },
   { href: "#export-import", label: "Export & import" },

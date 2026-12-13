@@ -11,6 +11,9 @@ type NotificationSettings = {
   discordConfigured: boolean;
   discordWebhookPreview: string | null;
   stewardManaged?: boolean;
+  expiryEmail: boolean;
+  expirySlack: boolean;
+  expiryDiscord: boolean;
   lastSlackDeliveryStatus: "success" | "failed" | null;
   lastSlackDeliveryAt: string | Date | null;
   lastSlackError: string | null;
@@ -91,11 +94,11 @@ export function NotificationsForm({
 
       <div>
         <h2 className="text-lg font-semibold text-on-surface">
-          Webhook destinations
+          Alert delivery
         </h2>
         <p className="mt-1 text-sm text-on-surface-variant">
-          Get notified when agents submit access requests or suggest new tools.
-          Save one Slack webhook, one Discord webhook, or both.
+          Choose where to send credential alerts. You can also use the webhooks below
+          for access requests and suggestions.
         </p>
       </div>
 
@@ -112,54 +115,85 @@ export function NotificationsForm({
             clearSlack: formData.get("clearSlack") === "on",
             clearDiscord: formData.get("clearDiscord") === "on",
             stewardManaged: formData.get("stewardManaged") === "on",
+            expiryEmail: formData.has("expiryEmail"),
+            expirySlack: formData.has("expirySlack"),
+            expiryDiscord: formData.has("expiryDiscord"),
           };
 
           setError(null);
 
+          setSaved(false);
           startTransition(async () => {
-            const response = await fetch("/api/admin/notifications", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(payload),
-            });
-            const data = await response.json();
+            try {
+              const response = await fetch("/api/admin/notifications", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload),
+              });
+              const data = await response.json();
 
-            if (!response.ok) {
-              setError(getErrorMessage(data));
-              return;
+              if (!response.ok) {
+                setError(getErrorMessage(data));
+                return;
+              }
+
+              const updated = unwrapResponseData<NotificationSettings>(data);
+              for (const field of ["stewardManaged", "expiryEmail", "expirySlack", "expiryDiscord"] as const) {
+                const input = form.elements.namedItem(field);
+                if (input instanceof HTMLInputElement) input.defaultChecked = Boolean(updated[field]);
+              }
+              setSaved(true);
+              setTimeout(() => setSaved(false), 3000);
+              form.reset();
+              router.refresh();
+            } catch {
+              setError("Could not save your notification settings. Try again.");
             }
-
-            unwrapResponseData<NotificationSettings>(data);
-            setSaved(true);
-            setTimeout(() => setSaved(false), 3000);
-            form.reset();
-            router.refresh();
           });
         }}
       >
-        <section className="grid gap-3 border border-white/10 bg-surface p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="text-base font-semibold text-on-surface">
-                Steward mode
-              </h3>
-              <p className="text-sm text-on-surface-variant">
-                Suppress real-time Slack and Discord pings when a scheduled steward
-                agent triages requests and suggestions asynchronously.
-              </p>
-            </div>
-            <span className="text-xs uppercase tracking-[0.2em] text-primary">
-              Autonomous triage
-            </span>
+        <section id="expiry" className="grid scroll-mt-6 gap-3 border border-white/10 bg-surface p-5">
+          <h3 className="text-base font-semibold text-on-surface">Credential alerts</h3>
+          <p className="text-sm leading-relaxed text-on-surface-variant">
+            Set an expiry on a shared tool to get reminders 14 days, 3 days and 24 hours
+            before access stops, plus a notice at expiry. AgentKey checks every 15 minutes.
+            If you start late, only the most urgent reminder goes out.
+          </p>
+          <div className="flex flex-wrap gap-x-6 gap-y-3">
+            {([
+              ["expiryEmail", "Email all workspace admins"],
+              ["expirySlack", "Slack"],
+              ["expiryDiscord", "Discord"],
+            ] as const).map(([field, label]) => (
+              <label key={field} className="flex items-center gap-2 text-sm text-on-surface">
+                <input type="checkbox" name={field} defaultChecked={settings[field]} />
+                {label}
+              </label>
+            ))}
           </div>
+          <p className="text-sm leading-relaxed text-on-surface-variant">
+            These channels also receive alerts when an approved agent{" "}
+            <a href="/dashboard/docs#webhooks" className="text-primary hover:underline">
+              reports a failed renewal
+            </a>. Alerts contain the workspace and tool name. Credentials stay in the vault.
+          </p>
+        </section>
+
+        <section className="grid gap-3 border border-white/10 bg-surface p-5">
+          <h3 className="text-base font-semibold text-on-surface">Request alerts</h3>
           <label className="flex items-center gap-2 text-sm text-on-surface-variant">
             <input
               name="stewardManaged"
               type="checkbox"
               defaultChecked={Boolean(settings.stewardManaged)}
             />
-            Suppress real-time webhook notifications (steward-managed)
+            Mute Slack and Discord alerts for requests and suggestions
           </label>
+          <p className="text-sm text-on-surface-variant">
+            This only silences those alerts. To delegate reviews,{" "}
+            <a className="text-primary hover:underline" href="#stewards">set up a steward</a>{" "}
+            and verify it runs before muting alerts.
+          </p>
         </section>
 
         <section className="grid gap-4 border border-white/10 bg-surface p-5">
@@ -247,9 +281,9 @@ export function NotificationsForm({
           />
         </section>
 
-        {error ? <p className="text-sm text-rose-300">{error}</p> : null}
+        {error ? <p role="alert" className="text-sm text-rose-300">{error}</p> : null}
         {saved ? (
-          <p className="text-sm text-emerald-400">
+          <p role="status" className="text-sm text-emerald-400">
             Notification settings saved.
           </p>
         ) : null}

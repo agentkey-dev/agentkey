@@ -221,3 +221,19 @@ test("tool health flags past expiry as action needed", () => {
     "action_needed",
   );
 });
+
+test("shared tool health matches the exact 14-day warning and access cutoff", () => {
+  const now = new Date("2026-03-19T13:15:00Z");
+  const healthWithTimeLeft = (ms: number) => getToolHealthStatus({
+    credentialMode: "shared",
+    credentialEncrypted: "synthetic",
+    credentialLastRotatedAt: now,
+    credentialExpiresAt: new Date(now.getTime() + ms),
+  }, now);
+  const fortnight = 14 * 24 * 60 * 60 * 1000;
+  assert.equal(healthWithTimeLeft(fortnight + 1), "healthy");
+  assert.equal(healthWithTimeLeft(fortnight), "attention");
+  assert.equal(healthWithTimeLeft(1), "attention");
+  assert.equal(healthWithTimeLeft(0), "action_needed");
+  assert.equal(healthWithTimeLeft(-1), "action_needed");
+});

@@ -3,6 +3,7 @@ import { serveWithResponsePrivacy } from "./src/lib/response-privacy.ts";
 import { getCanonicalHostResponse } from "./src/lib/canonical-host.ts";
 import { runScheduledMaintenance } from "./src/lib/maintenance.ts";
 import { recordSecurityAlerts } from "./src/lib/security-alerts.ts";
+import { runCredentialAlerts } from "./src/lib/credential-alerts.ts";
 
 const worker = {
   fetch(request, env, ctx) {
@@ -12,6 +13,15 @@ const worker = {
     );
   },
   scheduled(event, env, ctx) {
+    ctx.waitUntil(
+      runCredentialAlerts(env)
+        .then((result) => {
+          console.log(JSON.stringify({ event: "credential_alert_scan_complete", ...result }));
+        })
+        .catch(() => {
+          throw new Error("Credential alert scan failed.");
+        }),
+    );
     // Keep alerts independent of session cleanup and the request path.
     ctx.waitUntil(
       recordSecurityAlerts(env.DB, event.scheduledTime)

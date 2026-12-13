@@ -1,8 +1,11 @@
 import { Suspense } from "react";
 
 import { NotificationsForm } from "@/components/dashboard/notifications-form";
+import { StewardSetup } from "@/components/dashboard/steward-setup";
 import { requireDashboardContext } from "@/lib/auth/admin";
+import { getAppOrigin } from "@/lib/origin";
 import { getNotificationSettings } from "@/lib/services/notifications";
+import { listStewardKeys } from "@/lib/services/steward";
 
 export default async function NotificationsPage() {
   const context = await requireDashboardContext();
@@ -11,21 +14,37 @@ export default async function NotificationsPage() {
     <div className="space-y-8">
       <div className="max-w-3xl">
         <div className="text-[11px] uppercase tracking-[0.22em] text-primary">
-          Notifications
+          Workspace
         </div>
         <h1 className="mt-3 text-3xl font-bold tracking-tight text-on-surface">
-          Send new access requests to Slack or Discord.
+          Notifications and stewards
         </h1>
         <p className="mt-2 text-base leading-relaxed text-on-surface-variant">
-          Notifications are best-effort. Request creation still succeeds even
-          if a webhook is down or misconfigured.
+          Choose who reviews access requests and where to send alerts.
         </p>
       </div>
+
+      <section id="stewards" aria-labelledby="stewards-heading" className="scroll-mt-6">
+        <Suspense fallback={<div className="h-36 animate-pulse bg-surface-container" aria-busy="true" />}>
+          <StewardSection organizationId={context.organization.id} />
+        </Suspense>
+      </section>
 
       <Suspense fallback={<NotificationsFormSkeleton />}>
         <NotificationsFormSection organizationId={context.organization.id} />
       </Suspense>
     </div>
+  );
+}
+
+async function StewardSection({ organizationId }: { organizationId: string }) {
+  const keys = await listStewardKeys(organizationId);
+  return (
+    <StewardSetup
+      key={organizationId}
+      baseUrl={getAppOrigin()}
+      activeKeys={keys.filter((key) => key.status === "active")}
+    />
   );
 }
 

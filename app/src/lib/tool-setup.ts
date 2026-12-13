@@ -7,6 +7,7 @@ export type ToolSetupFormState = {
   authType: ToolAuthType;
   credentialMode: ToolCredentialMode;
   credential: string;
+  credentialExpiryDate: string;
   loginUsername: string;
   loginPassword: string;
   totpSecret: string;
@@ -20,6 +21,7 @@ export const EMPTY_TOOL_SETUP_FORM: ToolSetupFormState = {
   authType: "api_key",
   credentialMode: "shared",
   credential: "",
+  credentialExpiryDate: "",
   loginUsername: "",
   loginPassword: "",
   totpSecret: "",
@@ -33,6 +35,25 @@ export type ToolDraftFields = {
   url?: string;
   instructions: string;
 };
+
+export function expiryDateInput(value: Date | string | null) {
+  if (!value) return "";
+  const date = new Date(value);
+  const year = String(date.getFullYear()).padStart(4, "0");
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+// Keep precise API timestamps and concurrent rotations intact on unrelated saves.
+// Only an explicit change sets a new local end of day or clears the cutoff.
+export function expiryForSave(date: string, saved: Date | string | null = null) {
+  if (date === expiryDateInput(saved)) return undefined;
+  if (!date) return null;
+  // A browser can emit an out-of-range year before native form validation.
+  const end = new Date(`${date}T23:59:59.999`);
+  return Number.isNaN(end.getTime()) ? undefined : end.toISOString();
+}
 
 export function getInitialToolSetupForm(
   suggestion?: SuggestedToolContext | null,
@@ -68,6 +89,7 @@ export function withCredentialMode(
     ...form,
     credentialMode,
     credential: credentialMode === "per_agent" ? "" : form.credential,
+    credentialExpiryDate: credentialMode === "per_agent" ? "" : form.credentialExpiryDate,
     loginUsername: credentialMode === "per_agent" ? "" : form.loginUsername,
     loginPassword: credentialMode === "per_agent" ? "" : form.loginPassword,
     totpSecret: credentialMode === "per_agent" ? "" : form.totpSecret,

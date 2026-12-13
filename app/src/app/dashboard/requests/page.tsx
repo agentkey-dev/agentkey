@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense } from "react";
 
 import { RequestsInbox } from "@/components/dashboard/requests-inbox";
@@ -21,6 +22,12 @@ export default async function RequestsPage() {
           Approve in one click for shared credentials, paste a credential for
           per-agent ones, deny with an optional note.
         </p>
+        <Link
+          href="/dashboard/notifications#stewards"
+          className="mt-2 inline-flex text-sm font-medium text-primary hover:underline"
+        >
+          Delegate access reviews to a steward →
+        </Link>
       </div>
 
       <Suspense fallback={<RequestsInboxSkeleton />}>

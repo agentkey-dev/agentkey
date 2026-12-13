@@ -663,6 +663,15 @@ Rules:
                   <tr>
                     <td className="px-4 py-3 font-mono text-primary">POST</td>
                     <td className="px-4 py-3 font-mono text-on-surface">
+                      /api/tools/&#123;id&#125;/renewal-failed
+                    </td>
+                    <td className="px-4 py-3 text-on-surface-variant">
+                      Report a failed shared credential renewal with an empty request
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="px-4 py-3 font-mono text-primary">POST</td>
+                    <td className="px-4 py-3 font-mono text-on-surface">
                       /api/tools/&#123;id&#125;/instructions/suggest
                     </td>
                     <td className="px-4 py-3 text-on-surface-variant">
@@ -1010,7 +1019,32 @@ Rules:
         </Section>
 
         {/* ──────── WEBHOOK NOTIFICATIONS ──────── */}
-        <Section id="webhooks" title="Webhook notifications">
+        <Section id="webhooks" title="Alerts and stewards">
+          <h4 className="text-sm font-semibold text-on-surface">Credential alerts</h4>
+          <p className="text-sm text-on-surface-variant">
+            Set the real expiry on a shared tool. AgentKey stops returning it at that time.
+            When rotating the credential, update or clear the date. Enable{" "}
+            <a href="/dashboard/notifications#expiry" className="text-primary hover:underline">credential alerts</a>{" "}
+            to notify workspace admins by email or send reminders to Slack or Discord.
+            Checks run every 15 minutes. Reminders go out 14 days, 3 days and 24 hours before
+            expiry and once when access stops. Only the current reminder is sent if you start late.
+          </p>
+          <p className="text-sm text-on-surface-variant">
+            Your agent handles OAuth renewal. After a confirmed failure, an approved agent can
+            send <code>POST /api/tools/&#123;id&#125;/renewal-failed</code> with its AgentKey
+            authorization header, no query parameters and no body. Keep tokens and error details
+            out of reports. AgentKey attempts delivery immediately and groups repeated reports for
+            24 hours unless the shared credential rotates. A report leaves grants and expiry unchanged.
+          </p>
+          <h4 className="text-sm font-semibold text-on-surface">Delegate access reviews</h4>
+          <p className="text-sm text-on-surface-variant">
+            <a href="/dashboard/notifications#stewards" className="text-primary hover:underline">Create a steward key</a>{" "}
+            for a separate, trusted agent. Choose review only or grant permission to approve and
+            deny requests across the workspace. Save the key separately from the instructions.
+            Run the steward in your agent scheduler and check its last use here before muting request alerts.
+            Revoking its key stops future decisions. Existing grants stay in place.
+          </p>
+          <h4 className="text-sm font-semibold text-on-surface">Request notifications</h4>
           <p className="text-sm text-on-surface-variant">
             AgentKey can send Slack or Discord notifications when new access
             requests, tool suggestions, and instruction suggestions arrive. Set this up on the{" "}
@@ -1175,8 +1209,8 @@ Rules:
               </h3>
               <p className="text-sm leading-relaxed text-on-surface-variant">
                 Agents start with zero access. The API key only allows
-                browsing the catalog and submitting requests. No agent can
-                access any SaaS tool without explicit human approval.
+                browsing the catalog and submitting requests until an admin
+                or a separately authorized steward grants access.
               </p>
             </div>
             <div className="space-y-2 border border-white/10 bg-surface-container p-5">

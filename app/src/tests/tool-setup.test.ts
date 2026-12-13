@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
+import { CredentialExpiryInput } from "@/components/dashboard/credential-expiry-input";
 import {
   EMPTY_TOOL_SETUP_FORM,
   canContinueFromGuideStep,
+  expiryDateInput,
+  expiryForSave,
   getSuggestionAgentContext,
   normalizeGuideMarkdown,
   withCredentialMode,
@@ -25,13 +30,42 @@ test("switching to per-agent clears the shared credential", () => {
     {
       ...EMPTY_TOOL_SETUP_FORM,
       credential: "secret-token",
+      credentialExpiryDate: "2026-03-29",
     },
     "per_agent",
   );
 
   assert.equal(updated.credentialMode, "per_agent");
   assert.equal(updated.credential, "");
+  assert.equal(updated.credentialExpiryDate, "");
   assert.equal(canContinueFromGuideStep(updated), true);
+});
+
+test("expiry changes use local end of day and preserve untouched API timestamps", (t) => {
+  const previous = process.env.TZ;
+  process.env.TZ = "Europe/Paris";
+  t.after(() => {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  });
+  const original = "2026-03-28T23:15:42.113Z";
+  assert.equal(expiryDateInput(original), "2026-03-29");
+  assert.equal(expiryForSave("2026-03-29", original), undefined);
+  assert.equal(expiryForSave("", original), null);
+  assert.equal(expiryForSave(""), undefined);
+  assert.equal(expiryForSave("10000-01-01", original), undefined);
+  assert.equal(expiryForSave("2026-03-29"), "2026-03-29T21:59:59.999Z");
+  assert.equal(expiryForSave("2026-10-25", original), "2026-10-25T22:59:59.999Z");
+});
+
+test("the expiry field explains the access cutoff and how to restore access", () => {
+  const field = (date: string) => renderToStaticMarkup(createElement(CredentialExpiryInput, {
+    date, onChange: () => {},
+  }));
+  assert.match(field(""), /blocks new requests/);
+  assert.match(field("2001-01-01"), /Update or clear the date/);
+  assert.match(field("2099-12-31"), /blocks new requests/);
+  assert.match(field(""), /href="\/dashboard\/notifications#expiry"/);
 });
 
 test("suggestion supporter reasons become deduplicated agent context", () => {

@@ -7,7 +7,7 @@ export const TOOLS_REQUEST_SCHEMA = {
   method: "POST",
   path: "/api/tools/{tool_id}/request",
   description:
-    "Request access to a tool in the catalog by UUID or config_key slug. A human admin will review your request.",
+    "Request access by UUID or config_key slug. An admin or delegated steward can review your request.",
   body: {
     reason: {
       type: "string",
@@ -26,7 +26,7 @@ export const TOOLS_REQUEST_SCHEMA = {
       example: {
         request_id: "uuid",
         status: "pending",
-        message: "Your request has been submitted. A human admin will review it.",
+        message: "Your request is pending review by an admin or delegated steward.",
       },
     },
     "403": {
@@ -145,6 +145,18 @@ export const TOOLS_CREDENTIALS_SCHEMA = {
       description:
         "Not approved. Check GET /api/tools for your access status and denial_reason.",
     },
+  },
+};
+
+export const TOOLS_RENEWAL_FAILED_SCHEMA = {
+  method: "POST",
+  path: "/api/tools/{tool_id}/renewal-failed",
+  description: "Report a confirmed failed renewal of an approved shared credential. Omit the body and query string. Never send provider errors or secrets.",
+  body: null,
+  responses: {
+    "200": { description: "Report recorded. Delivery depends on workspace alert settings." },
+    "403": { description: "Requires approved access to a shared tool." },
+    "429": { description: "Too many reports. Respect Retry-After." },
   },
 };
 

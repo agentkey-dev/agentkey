@@ -9,7 +9,42 @@ import {
   toolInstructionVersions,
   tools,
 } from "@/lib/db/schema";
-import { updateTool } from "@/lib/services/admin";
+import { createTool, updateTool } from "@/lib/services/admin";
+import { createToolSchema } from "@/lib/validation";
+
+test("only shared tools can be created with an expiry, including exact timestamps", async () => {
+  const input = {
+    name: "Synthetic",
+    authType: "passkey",
+    credentialMode: "shared",
+    credentialExpiresAt: "2027-01-03T11:21:02.103Z",
+  };
+  assert.equal(createToolSchema.safeParse({ ...input, credentialMode: "per_agent" }).success, false);
+  assert.equal(createToolSchema.safeParse({ ...input, credentialExpiresAt: "tomorrow" }).success, false);
+  let stored: Record<string, unknown> = {};
+  const db = {
+    query: { toolSuggestions: { findMany: async () => [] } },
+    select: () => ({
+      from() { return this; },
+      innerJoin() { return this; },
+      where() { return this; },
+      orderBy: async () => [],
+    }),
+    insert: (table: unknown) => ({
+      values(values: Record<string, unknown>) {
+        if (table === tools) stored = values;
+        return { returning: async () => [{ id: "synthetic-id", ...values }] };
+      },
+    }),
+    update: () => ({
+      set: () => ({ where: () => ({ returning: async () => [stored] }) }),
+    }),
+  };
+  const tool = await createTool("org-1", createToolSchema.parse(input),
+    { actorId: "admin-1", actorEmail: "admin@example.invalid" }, { db: db as never });
+  assert.deepEqual(stored.credentialExpiresAt, new Date(input.credentialExpiresAt));
+  assert.equal(tool.credentialExpiresAt, stored.credentialExpiresAt);
+});
 
 test("tool rotation preserves multiline credentials and returns existing access", async () => {
   const previousDb = globalThis.__toolProvisioningDb;
@@ -22,7 +57,7 @@ test("tool rotation preserves multiline credentials and returns existing access"
     description: "Synthetic tool", url: null, authType: "other", credentialMode: "shared",
     instructions: "Synthetic instructions", currentInstructionVersionId: "version-1",
     credentialEncrypted: encryptSecret(originalCredential), totpSecretEncrypted: null,
-    credentialLastRotatedAt: new Date("2026-01-01"), credentialExpiresAt: null,
+    credentialLastRotatedAt: new Date("2026-01-01"), credentialExpiresAt: new Date("2027-01-03T11:21:02.103Z"),
   };
   process.env.ENCRYPTION_KEY_V2 = randomBytes(32).toString("base64");
   const grants = [
@@ -78,6 +113,9 @@ test("tool rotation preserves multiline credentials and returns existing access"
     await updateTool("org-1", "tool-1", { credential: "", name: "Renamed" }, { actorId: "admin-1", actorEmail: "admin@example.invalid" });
     assert.equal(stored.credentialEncrypted, ciphertext, "saving metadata with a blank field must not rotate again");
     assert.equal(stored.credentialLastRotatedAt, rotatedAt);
+    assert.equal(stored.credentialExpiresAt.toISOString(), "2027-01-03T11:21:02.103Z");
+    await updateTool("org-1", "tool-1", { credentialExpiresAt: null }, { actorId: "admin-1", actorEmail: "admin@example.invalid" });
+    assert.equal(stored.credentialExpiresAt, null);
   } finally {
     globalThis.__toolProvisioningDb = previousDb;
     delete process.env.ENCRYPTION_KEY_V2;

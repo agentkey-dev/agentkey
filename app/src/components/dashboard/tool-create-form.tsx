@@ -1,6 +1,7 @@
 "use client";
 
 import { CredentialTextarea } from "@/components/dashboard/credential-textarea";
+import { CredentialExpiryInput } from "@/components/dashboard/credential-expiry-input";
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import ReactMarkdown from "react-markdown";
@@ -15,6 +16,7 @@ import type {
   ToolCredentialMode,
 } from "@/lib/tool-catalog";
 import {
+  expiryForSave,
   getInitialToolSetupForm,
   getSuggestionAgentContext,
   normalizeGuideMarkdown,
@@ -567,6 +569,9 @@ export function ToolCreateForm({
                 url: form.url,
                 authType: form.authType,
                 credentialMode: form.credentialMode,
+                credentialExpiresAt: form.credentialMode === "shared"
+                  ? expiryForSave(form.credentialExpiryDate)
+                  : undefined,
                 credential:
                   resolvedCredential && resolvedCredential.trim()
                     ? resolvedCredential
@@ -780,6 +785,13 @@ export function ToolCreateForm({
                 placeholder="Paste the API key or token"
               />
             )}
+
+            <CredentialExpiryInput
+              date={form.credentialExpiryDate}
+              onChange={(credentialExpiryDate) =>
+                setForm((current) => ({ ...current, credentialExpiryDate }))
+              }
+            />
 
             {form.authType === "login" ||
             showTotpInput ||

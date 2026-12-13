@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   index,
   integer,
+  primaryKey,
   sqliteTable,
   text,
   uniqueIndex,
@@ -305,6 +306,7 @@ export const tools = sqliteTable(
   },
   (table) => ({
     organizationIndex: index("tools_organization_id_idx").on(table.organizationId),
+    expiryIndex: index("tools_credential_expiry_idx").on(table.credentialExpiresAt),
     organizationConfigKeyIndex: uniqueIndex("tools_organization_config_key_idx").on(
       table.organizationId,
       table.configKey,
@@ -578,6 +580,9 @@ export const organizationNotificationSettings = sqliteTable(
       .references(() => organizations.id, { onDelete: "cascade" }),
     slackWebhookEncrypted: text("slack_webhook_encrypted"),
     discordWebhookEncrypted: text("discord_webhook_encrypted"),
+    expiryEmail: integer("expiry_email", { mode: "boolean" }).notNull().default(false),
+    expirySlack: integer("expiry_slack", { mode: "boolean" }).notNull().default(false),
+    expiryDiscord: integer("expiry_discord", { mode: "boolean" }).notNull().default(false),
     stewardManaged: integer("steward_managed", { mode: "boolean" })
       .notNull()
       .default(false),
@@ -601,6 +606,25 @@ export const organizationNotificationSettings = sqliteTable(
       table.updatedAt,
     ),
   }),
+);
+
+// One bounded delivery slot per tool, threshold and destination. The next
+// expiration reuses the slot. Never store an address, token or URL here.
+export const credentialAlertDeliveries = sqliteTable(
+  "credential_alert_deliveries",
+  {
+    toolId: text("tool_id").notNull().references(() => tools.id, { onDelete: "cascade" }),
+    stage: text("stage").notNull(),
+    channel: text("channel").notNull(),
+    recipientId: text("recipient_id").notNull(),
+    eventAt: requiredDate("event_at"),
+    attemptId: text("attempt_id").notNull(),
+    retryAt: date("retry_at"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.toolId, table.stage, table.channel, table.recipientId] }),
+    index("credential_alert_attempt_idx").on(table.attemptId),
+  ],
 );
 
 export const stewardKeys = sqliteTable(

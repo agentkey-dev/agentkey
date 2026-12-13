@@ -103,7 +103,7 @@ const ACCESS_HISTORY_ACTIONS = [
   "passkey.asserted",
 ] as const;
 const STALE_ROTATION_DAYS = 90;
-const EXPIRY_WARNING_DAYS = 14;
+const EXPIRY_WARNING_MS = 14 * 24 * 60 * 60 * 1000;
 
 type ToolAccessSummary = {
   toolId: string;
@@ -175,19 +175,6 @@ type ToolHealthInput = Pick<
   passkeyCount?: number;
 };
 
-function getWholeDayDiff(target: Date, now: Date) {
-  const startOfNow = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const startOfTarget = new Date(
-    target.getFullYear(),
-    target.getMonth(),
-    target.getDate(),
-  );
-
-  return Math.floor(
-    (startOfTarget.getTime() - startOfNow.getTime()) / (24 * 60 * 60 * 1000),
-  );
-}
-
 function getDaysSince(date: Date, now: Date) {
   return Math.floor((now.getTime() - date.getTime()) / (24 * 60 * 60 * 1000));
 }
@@ -206,13 +193,13 @@ export function getToolHealthStatus(
   }
 
   if (tool.credentialExpiresAt) {
-    const expiryDayDelta = getWholeDayDiff(tool.credentialExpiresAt, now);
+    const remaining = tool.credentialExpiresAt.getTime() - now.getTime();
 
-    if (expiryDayDelta < 0) {
+    if (remaining <= 0) {
       return "action_needed";
     }
 
-    if (expiryDayDelta <= EXPIRY_WARNING_DAYS) {
+    if (remaining <= EXPIRY_WARNING_MS) {
       return "attention";
     }
   }
@@ -1278,6 +1265,7 @@ async function createToolInDb(
     authMetadata?: typeof tools.$inferInsert.authMetadata;
     credentialMode: ToolCredentialMode;
     credential?: string;
+    credentialExpiresAt?: string | null;
     totpSecret?: string;
     instructions?: string;
     sourceSuggestionId?: string;
@@ -1316,6 +1304,10 @@ async function createToolInDb(
           : null,
       credentialLastRotatedAt:
         input.credentialMode === "shared" && sharedCredential ? now : null,
+      credentialExpiresAt:
+        input.credentialMode === "shared" && input.credentialExpiresAt
+          ? new Date(input.credentialExpiresAt)
+          : null,
       instructions: nextInstructions,
       addedByUserId: actor.actorId,
       addedByEmail: actor.actorEmail,
@@ -1413,6 +1405,7 @@ export async function createTool(
     authMetadata?: typeof tools.$inferInsert.authMetadata;
     credentialMode: ToolCredentialMode;
     credential?: string;
+    credentialExpiresAt?: string | null;
     totpSecret?: string;
     instructions?: string;
     sourceSuggestionId?: string;

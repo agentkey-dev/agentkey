@@ -4,7 +4,7 @@
 
 Live demo: [agentkey.dev](https://agentkey.dev) · MIT licensed · Deployable on Cloudflare Workers.
 
-AgentKey manages which SaaS tools (GitHub, Linear, Notion, Slack, Stripe, etc.) your AI agents can access — with human approval, encrypted credential vending, and full audit logging. Agents start with zero access and earn it through explicit human approval.
+AgentKey manages which SaaS tools (GitHub, Linear, Notion, Slack, Stripe, etc.) your AI agents can access. Agents start with zero access. An admin can approve requests directly or delegate reviews to a trusted steward. AgentKey encrypts credentials and logs each decision and credential read.
 
 Works with any agent framework, including OpenClaw, Claude Code, Cursor, Cline, the OpenAI Agents SDK, LangChain, and the AI SDK.
 
@@ -14,7 +14,7 @@ Your AI agents need API keys for Stripe, GitHub, Linear, Slack. Today those keys
 
 AgentKey's take:
 
-- **Agent-driven catalog with human approval** — agents request tools they need, multiple agents can back the same suggestion, and a human approves before any credential is issued. Two agents independently request Linear? You see the demand and decide once.
+- **Agent-driven catalog** — agents request tools they need and can back the same suggestion. An admin or authorized steward decides which agents get access.
 - **Credentials are AES-256-GCM encrypted** and vended on demand
 - **Every action is audited** — who requested what, who approved it, when credentials were fetched
 - **One-click revoke** — immediate, no config changes needed
@@ -31,7 +31,7 @@ Those are secrets stores. AgentKey is an **approval and audit layer for agent id
 Agent boots up
   → checks AgentKey catalog ("what tools are available?")
   → requests access to Linear ("I need to create issues")
-  → admin approves in the dashboard
+  → admin or delegated steward approves
   → agent fetches credential + usage guide on demand
   → everything is logged
 ```
@@ -104,6 +104,14 @@ for external tools (GitHub, Linear, Notion, etc.).
 ````
 
 That's it. No SDK, no wrapper, no framework lock-in. The agent handles the rest — checking the catalog, requesting access, fetching credentials when needed. Use `/credentials?view=guide` for instructions alone and `?view=primary` to skip OTP codes and private passkey material. The default response contains the actual secrets.
+
+## Alerts and delegated approvals
+
+Open **Notifications & stewards** to opt into shared credential alerts by admin email, Slack or Discord. Set the actual expiry when creating or editing a shared tool. AgentKey checks every 15 minutes and sends reminders 14 days, 3 days and 24 hours before the cutoff. At expiry, it stops giving agents the credential and sends a final notice. Update or clear the date when rotating it.
+
+OAuth renewal stays with your integration. If renewal fails, an approved agent can report it with an empty `POST /api/tools/{tool_id}/renewal-failed` and its normal AgentKey authorization header. Never include a provider response or tokens. The first report triggers an immediate delivery attempt. Repeated reports for the same credential are grouped for 24 hours.
+
+To delegate reviews, create a steward key, choose review or approval permissions, and follow the setup instructions in the dashboard. Store the key separately from ordinary agents. Approval authority applies across the workspace. Schedule the steward in your agent runner. Muting request alerts is optional and leaves credential alerts enabled.
 
 ## Architecture
 

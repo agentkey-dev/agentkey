@@ -248,7 +248,7 @@ test("docs TOC groups use agent-first order and exclude setup guide item", () =>
       "Writing usage guides",
       "Tool suggestions",
       "Instruction suggestions",
-      "Webhook notifications",
+      "Alerts and stewards",
       "Schema discovery",
       "Rate limits",
       "Export & import",

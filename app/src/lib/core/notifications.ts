@@ -1,5 +1,5 @@
 import { lookup } from "node:dns/promises";
-import { AppError } from "@/lib/http";
+import { AppError } from "../app-error";
 
 export type NotificationProvider = "slack" | "discord";
 
@@ -9,6 +9,9 @@ export type NotificationSettingsInput = {
   clearSlack?: boolean;
   clearDiscord?: boolean;
   stewardManaged?: boolean;
+  expiryEmail?: boolean;
+  expirySlack?: boolean;
+  expiryDiscord?: boolean;
 };
 
 export type NotificationMessageInput = {

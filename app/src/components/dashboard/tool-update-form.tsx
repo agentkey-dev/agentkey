@@ -1,11 +1,13 @@
 "use client";
 
 import { CredentialTextarea } from "@/components/dashboard/credential-textarea";
+import { CredentialExpiryInput } from "@/components/dashboard/credential-expiry-input";
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { unwrapResponseData } from "@/components/dashboard/api";
 import { buildInstructionSuggestionDraft } from "@/lib/core/tool-instruction-suggestions";
 import type { ToolAuthType, ToolCatalogItem } from "@/lib/tool-catalog";
+import { expiryDateInput, expiryForSave } from "@/lib/tool-setup";
 import type {
   PendingInstructionSuggestionDetail,
   ToolInstructionHistoryEntry,
@@ -27,28 +29,6 @@ function getErrorMessage(payload: unknown) {
   }
 
   return "Update failed.";
-}
-
-function formatDateInputValue(value: Date | string | null) {
-  if (!value) {
-    return "";
-  }
-
-  const date = new Date(value);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function getEndOfDayIso(value: string) {
-  if (!value) {
-    return null;
-  }
-
-  const [year, month, day] = value.split("-").map((part) => Number(part));
-  const date = new Date(year, month - 1, day, 23, 59, 59, 999);
-  return date.toISOString();
 }
 
 export function ToolUpdateForm({
@@ -79,6 +59,8 @@ export function ToolUpdateForm({
   const [saved, setSaved] = useState(false);
   const [authType, setAuthType] = useState<ToolAuthType>(tool.authType);
   const [credential, setCredential] = useState("");
+  const [editedExpiry, setEditedExpiry] = useState<string>();
+  const expiryDate = editedExpiry ?? expiryDateInput(tool.credentialExpiresAt);
   const [loginUsername, setLoginUsername] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [totpSecret, setTotpSecret] = useState("");
@@ -202,7 +184,7 @@ export function ToolUpdateForm({
               : undefined,
           credentialExpiresAt:
             tool.credentialMode === "shared"
-              ? getEndOfDayIso(String(formData.get("credentialExpiresAt") ?? ""))
+              ? expiryForSave(expiryDate, tool.credentialExpiresAt)
               : undefined,
           acceptedInstructionSuggestionId:
             acceptedInstructionSuggestionId ?? undefined,
@@ -230,6 +212,7 @@ export function ToolUpdateForm({
           setLoginUsername("");
           setLoginPassword("");
           setCredential("");
+          setEditedExpiry(undefined);
           setSaved(true);
           setTimeout(() => setSaved(false), 3000);
           onUpdated?.({
@@ -407,19 +390,11 @@ export function ToolUpdateForm({
       </section>
       {tool.credentialMode === "shared" ? (
         <>
-          <label className="grid gap-1.5 text-sm text-on-surface-variant">
-            Credential expires
-            <input
-              name="credentialExpiresAt"
-              type="date"
-              defaultValue={formatDateInputValue(tool.credentialExpiresAt)}
-              className="border border-white/10 bg-surface px-3 py-2 text-sm text-on-surface outline-none focus:border-primary"
-            />
-            <span className="text-xs text-on-surface-variant/70">
-              Advisory only. The credential remains usable after this date until
-              you rotate it.
-            </span>
-          </label>
+          <CredentialExpiryInput
+            date={expiryDate}
+            saved={tool.credentialExpiresAt}
+            onChange={setEditedExpiry}
+          />
           {authType === "login" ? (
             <div className="space-y-2 border border-white/10 bg-surface p-3">
               <div className="text-xs font-medium text-on-surface">
@@ -450,11 +425,7 @@ export function ToolUpdateForm({
                 </label>
               </div>
               <p className="text-xs text-on-surface-variant/70">
-                Vended as structured{" "}
-                <code className="font-mono text-primary">
-                  &#123; username, password &#125;
-                </code>{" "}
-                on next fetch.
+                Existing approvals carry over. Check that the expiry above matches the new login.
               </p>
             </div>
           ) : (
@@ -489,8 +460,7 @@ export function ToolUpdateForm({
                 />
               )}
               <span className="text-xs text-on-surface-variant/70">
-                Approved agents get the new credential on their next fetch. No
-                disruption.
+                Existing approvals carry over. Check that the expiry above matches the new credential.
               </span>
             </div>
           )}

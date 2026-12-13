@@ -48,6 +48,7 @@ The \`/credentials\` endpoint returns:
 - You start with access to **nothing**. Always check \`GET /api/tools\` first.
 - Never hardcode credentials. Always fetch them from AgentKey when you need them.
 - If a credential stops working, re-fetch it — an admin may have rotated it.
+- If you manage renewal for a shared credential and the provider rejects renewal, send an empty \`POST /api/tools/{tool_id}/renewal-failed\` with your AgentKey authorization header. Never include tokens, error text or query parameters. A single 403 on a normal API call does not confirm renewal failure.
 - Always read and follow the \`instructions\` field — it tells you how this specific company uses the tool.`;
 }
 

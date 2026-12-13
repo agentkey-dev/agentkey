@@ -91,18 +91,9 @@ function formatSupporterCount(count: number) {
   return `${count} agent${count === 1 ? " wants" : "s want"} this`;
 }
 
-function getDayDiff(target: Date | string, now = new Date()) {
-  const value = new Date(target);
-  const startOfNow = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const startOfTarget = new Date(
-    value.getFullYear(),
-    value.getMonth(),
-    value.getDate(),
-  );
-
-  return Math.floor(
-    (startOfTarget.getTime() - startOfNow.getTime()) / (24 * 60 * 60 * 1000),
-  );
+function localDayNumber(date: Date) {
+  // Compare calendar dates even when the local day has 23 or 25 hours.
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000;
 }
 
 function getDaysSince(date: Date | string, now = new Date()) {
@@ -141,19 +132,20 @@ function getRotationSummary(tool: ToolCatalogItem) {
   return `Rotated ${getDaysSince(tool.credentialLastRotatedAt)}d ago`;
 }
 
-function getExpirySummary(tool: ToolCatalogItem) {
+function getExpirySummary(tool: ToolCatalogItem, now = new Date()) {
   if (tool.credentialMode !== "shared" || !tool.credentialExpiresAt) {
     return null;
   }
 
-  const dayDiff = getDayDiff(tool.credentialExpiresAt);
+  const expiry = new Date(tool.credentialExpiresAt);
+  const dayDiff = localDayNumber(expiry) - localDayNumber(now);
 
   if (dayDiff < 0) {
     return `Expired ${Math.abs(dayDiff)}d ago`;
   }
 
   if (dayDiff === 0) {
-    return "Expires today";
+    return expiry <= now ? "Expired today" : "Expires today";
   }
 
   return `Expires in ${dayDiff}d`;
@@ -164,7 +156,11 @@ function getCredentialAlertSummary(tool: ToolCatalogItem) {
     return "Per-agent credentials are tracked on each access grant.";
   }
 
-  if (tool.healthStatus === "action_needed" && !tool.credentialLastRotatedAt) {
+  if (
+    tool.healthStatus === "action_needed" &&
+    !tool.credentialConfigured &&
+    !tool.passkeyConfigured
+  ) {
     return "No shared credential is configured.";
   }
 
@@ -1733,7 +1729,7 @@ export function ToolCatalogShell({
                     <>
                       <span className="text-on-surface-variant/40">·</span>
                       <span>
-                        expires {formatTimestamp(selectedTool.credentialExpiresAt)}
+                        cutoff {formatTimestamp(selectedTool.credentialExpiresAt)}
                       </span>
                     </>
                   ) : null}
@@ -1925,7 +1921,8 @@ export function ToolCatalogShell({
                         Edit tool
                       </span>
                       <span className="font-mono text-[10px] uppercase tracking-widest text-on-surface-variant/60">
-                        name · description · usage guide · rotate credential
+                        name · description · usage guide
+                        {selectedTool.credentialMode === "shared" ? " · rotate credential · expiry" : ""}
                       </span>
                     </span>
                   </button>

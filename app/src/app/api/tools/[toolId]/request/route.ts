@@ -65,7 +65,7 @@ export async function POST(
           request_id: result.requestId,
           status: "pending",
           message:
-            "Your request has been submitted. A human admin will review it.",
+            "Your request is pending review by an admin or delegated steward.",
         },
         201,
         rlHeaders,

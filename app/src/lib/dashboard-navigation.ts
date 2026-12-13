@@ -10,7 +10,7 @@ const baseNavigation: SidebarNavigationItem[] = [
   { href: "/dashboard/agents", label: "Agents" },
   { href: "/dashboard/tools", label: "Tools" },
   { href: "/dashboard/requests", label: "Requests" },
-  { href: "/dashboard/notifications", label: "Notifications" },
+  { href: "/dashboard/notifications", label: "Notifications & stewards" },
   { href: "/dashboard/audit", label: "Audit" },
   { href: "/dashboard/docs", label: "Docs" },
 ];

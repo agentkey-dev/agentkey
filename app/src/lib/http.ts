@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 
+import { AppError } from "@/lib/app-error";
 import { getOptionalAgentCorsOrigins, getTrustedProxyCount } from "@/lib/env";
 import { getAppOrigin } from "@/lib/origin";
 
@@ -49,16 +50,7 @@ export function assertAdminMutationOrigin(request: Request) {
   assertSameOriginMutation(request);
 }
 
-export class AppError extends Error {
-  status: number;
-  hint?: string;
-
-  constructor(message: string, status = 400, hint?: string) {
-    super(message);
-    this.status = status;
-    this.hint = hint;
-  }
-}
+export { AppError };
 
 export function jsonError(
   message: string,

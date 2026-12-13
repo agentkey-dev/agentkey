@@ -12,6 +12,7 @@ import {
 } from "@/lib/core/notifications";
 import { decryptSecret, encryptSecret, webhookContext } from "@/lib/crypto";
 import { getDb } from "@/lib/db/client";
+import { AppError } from "@/lib/http";
 import {
   organizationNotificationSettings,
   organizations,
@@ -43,6 +44,9 @@ export async function getNotificationSettings(organizationId: string) {
         : null,
     ),
     stewardManaged: Boolean(settings?.stewardManaged),
+    expiryEmail: Boolean(settings?.expiryEmail),
+    expirySlack: Boolean(settings?.expirySlack),
+    expiryDiscord: Boolean(settings?.expiryDiscord),
     lastSlackDeliveryStatus: settings?.lastSlackDeliveryStatus ?? null,
     lastSlackDeliveryAt: settings?.lastSlackDeliveryAt ?? null,
     lastSlackError: settings?.lastSlackError ?? null,
@@ -64,6 +68,15 @@ export async function upsertNotificationSettings(
     where: eq(organizationNotificationSettings.organizationId, organizationId),
   });
   const normalized = applyNotificationSettingsInput(input);
+  const expiryEmail = input.expiryEmail ?? Boolean(existing?.expiryEmail);
+  const expirySlack = !normalized.clearSlack && (input.expirySlack ?? Boolean(existing?.expirySlack));
+  const expiryDiscord = !normalized.clearDiscord && (input.expiryDiscord ?? Boolean(existing?.expiryDiscord));
+  if (expirySlack && !normalized.slackWebhook && !existing?.slackWebhookEncrypted) {
+    throw new AppError("Add a Slack webhook below or turn off Slack expiry alerts.", 400);
+  }
+  if (expiryDiscord && !normalized.discordWebhook && !existing?.discordWebhookEncrypted) {
+    throw new AppError("Add a Discord webhook below or turn off Discord expiry alerts.", 400);
+  }
   const nextStewardManaged =
     input.stewardManaged !== undefined
       ? input.stewardManaged
@@ -71,6 +84,9 @@ export async function upsertNotificationSettings(
 
   const values = {
     organizationId,
+    expiryEmail,
+    expirySlack,
+    expiryDiscord,
     slackWebhookEncrypted: normalized.clearSlack
       ? null
       : normalized.slackWebhook
@@ -89,6 +105,7 @@ export async function upsertNotificationSettings(
 
   if (
     !existing &&
+    !expiryEmail &&
     !values.slackWebhookEncrypted &&
     !values.discordWebhookEncrypted &&
     !values.stewardManaged
@@ -117,6 +134,9 @@ export async function upsertNotificationSettings(
     targetType: "organization_notification_settings",
     targetId: organizationId,
     metadata: {
+      expiryEmail,
+      expirySlack,
+      expiryDiscord,
       slackConfigured:
         !normalized.clearSlack &&
         Boolean(normalized.slackWebhook || existing?.slackWebhookEncrypted),

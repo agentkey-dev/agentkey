@@ -55,6 +55,14 @@ verified backup. Rotate individual tool credentials through the application.
    time index and appear in the dashboard and audit log. They never deny
    requests or change grants.
 
+## Credential alerts
+
+Apply migration `0005_credential_alerts.sql` before deploying the Worker. It adds channel preferences, a delivery table and indexes. Existing workspaces start with all three channels off. The Worker uses the existing 15-minute trigger, `EMAIL`, `AUTH_EMAIL_FROM`, `APP_URL` and the configured vault bindings. Keep the migration if rolling the Worker back.
+
+Check `credential_alert_scan_complete` in Worker logs for attempted and failed counts. The audit log records each delivery per tool, channel and stage. A failed delivery can retry after 15 minutes while its stage remains current. If a provider accepts a message and the Worker stops before recording success, the next attempt may duplicate it. An agent report starts delivery immediately and remains eligible for retry for 24 hours unless the credential rotates.
+
+Run `npm test --workspace app` for the local D1 delivery tests. They use synthetic accounts and simulated email and webhook destinations. The preview email binding can send real mail.
+
 ## Email Sending Check
 
 Confirm `AUTH_EMAIL_FROM` is `AgentKey <login@agentkey.dev>` in
