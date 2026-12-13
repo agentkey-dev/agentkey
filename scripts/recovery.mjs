@@ -210,7 +210,10 @@ function allowDump(action, name, arg) {
     (action === sqlite.SQLITE_UPDATE && name === "sqlite_master") ||
     (action === sqlite.SQLITE_DELETE && name === "sqlite_sequence") ||
     (action === sqlite.SQLITE_PRAGMA && name === "defer_foreign_keys") ||
-    (action === sqlite.SQLITE_FUNCTION && ["replace", "char"].includes(arg));
+    // Newer SQLite versions also authorize D1's migration timestamp default
+    // while preparing CREATE TABLE. Keep other functions disabled.
+    (action === sqlite.SQLITE_FUNCTION &&
+      ["replace", "char", "current_timestamp"].includes(arg?.toLowerCase()));
   return allowed ? sqlite.SQLITE_OK : sqlite.SQLITE_DENY;
 }
 
