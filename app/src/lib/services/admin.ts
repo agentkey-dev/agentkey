@@ -27,7 +27,7 @@ import {
   type ExistingToolConfigSnapshot,
   type ToolCatalogFormat,
 } from "@/lib/core/tool-config";
-import { decryptSecret, encryptSecret } from "@/lib/crypto";
+import { decryptSecret, encryptSecret, toolContext } from "@/lib/crypto";
 import { getOrganizationOnboardingState } from "@/lib/dashboard-onboarding";
 import { getDb, runDbMutation, type DbScope } from "@/lib/db/client";
 import {
@@ -1065,11 +1065,11 @@ async function assignToolToAgentInDb(
     denialReason: null,
     credentialEncrypted:
       tool.credentialMode === "per_agent" && credential
-        ? encryptSecret(credential)
+        ? encryptSecret(credential, toolContext("credential", organizationId, input.toolId, agentId))
         : null,
     totpSecretEncrypted:
       tool.credentialMode === "per_agent" && totpSecret
-        ? encryptSecret(normalizeTotpSecretForStorage(totpSecret))
+        ? encryptSecret(normalizeTotpSecretForStorage(totpSecret), toolContext("totp", organizationId, input.toolId, agentId))
         : null,
     decidedByUserId: actor.actorId,
     decidedByEmail: actor.actorEmail,
@@ -1295,9 +1295,11 @@ async function createToolInDb(
     input.name,
     input.configKey,
   );
+  const toolId = crypto.randomUUID();
   const [created] = await db
     .insert(tools)
     .values({
+      id: toolId,
       organizationId,
       configKey,
       name: input.name,
@@ -1307,10 +1309,10 @@ async function createToolInDb(
       rotationPolicy: input.rotationPolicy ?? "periodic",
       authMetadata: input.authMetadata ?? null,
       credentialMode: input.credentialMode,
-      credentialEncrypted: sharedCredential ? encryptSecret(sharedCredential) : null,
+      credentialEncrypted: sharedCredential ? encryptSecret(sharedCredential, toolContext("credential", organizationId, toolId)) : null,
       totpSecretEncrypted:
         input.credentialMode === "shared" && sharedTotpSecret
-          ? encryptSecret(normalizeTotpSecretForStorage(sharedTotpSecret))
+          ? encryptSecret(normalizeTotpSecretForStorage(sharedTotpSecret), toolContext("totp", organizationId, toolId))
           : null,
       credentialLastRotatedAt:
         input.credentialMode === "shared" && sharedCredential ? now : null,
@@ -1588,23 +1590,22 @@ export async function updateTool(
         instructions: nextInstructions,
         currentInstructionVersionId:
           version?.id ?? existing.currentInstructionVersionId,
-        credentialEncrypted:
-          shouldRotateCredential && nextCredential
-            ? encryptSecret(nextCredential)
-            : existing.credentialEncrypted,
-        totpSecretEncrypted:
-          shouldRotateTotp && nextTotpSecret
-            ? encryptSecret(normalizeTotpSecretForStorage(nextTotpSecret))
-            : shouldClearTotp
-              ? null
-              : existing.totpSecretEncrypted,
-        credentialLastRotatedAt: shouldRotateCredential
-          ? new Date()
-          : existing.credentialLastRotatedAt,
-        credentialExpiresAt:
-          existing.credentialMode === "shared"
-            ? nextCredentialExpiresAt
-            : existing.credentialExpiresAt,
+        // A metadata-only edit must never replay a stale secret or expiration
+        // over a concurrent rotation, including an online format migration.
+        ...(shouldRotateCredential && nextCredential ? {
+          credentialEncrypted: encryptSecret(
+            nextCredential, toolContext("credential", organizationId, toolId),
+          ),
+          credentialLastRotatedAt: new Date(),
+        } : {}),
+        ...(shouldRotateTotp && nextTotpSecret ? {
+          totpSecretEncrypted: encryptSecret(
+            normalizeTotpSecretForStorage(nextTotpSecret),
+            toolContext("totp", organizationId, toolId),
+          ),
+        } : shouldClearTotp ? { totpSecretEncrypted: null } : {}),
+        ...(existing.credentialMode === "shared" && input.credentialExpiresAt !== undefined
+          ? { credentialExpiresAt: nextCredentialExpiresAt } : {}),
         updatedAt: new Date(),
       })
       .where(and(eq(tools.id, toolId), eq(tools.organizationId, organizationId)))
@@ -2078,11 +2079,11 @@ export async function approveRequest(
     const totpSecret = options?.totpSecret?.trim();
     const credentialEncrypted =
       grant.toolCredentialMode === "per_agent" && credential
-        ? encryptSecret(credential)
+        ? encryptSecret(credential, toolContext("credential", organizationId, grant.toolId, grant.agentId))
         : null;
     const totpSecretEncrypted =
       grant.toolCredentialMode === "per_agent" && totpSecret
-        ? encryptSecret(normalizeTotpSecretForStorage(totpSecret))
+        ? encryptSecret(normalizeTotpSecretForStorage(totpSecret), toolContext("totp", organizationId, grant.toolId, grant.agentId))
         : null;
 
     await appendAuditLog(
@@ -2374,7 +2375,7 @@ export async function getLoginCredentialFieldForAdmin(
     if (!totpSecretEncrypted) {
       throw new AppError("2FA / TOTP is not configured for this login.", 404);
     }
-    const otp = generateTotpSnapshot(decryptSecret(totpSecretEncrypted));
+    const otp = generateTotpSnapshot(decryptSecret(totpSecretEncrypted, toolContext("totp", organizationId, tool.id, resolvedAgent?.id)));
     resolvedValue = otp.code;
     expiresInSeconds = otp.expires_in_seconds;
   } else {
@@ -2384,7 +2385,7 @@ export async function getLoginCredentialFieldForAdmin(
         404,
       );
     }
-    const decrypted = decryptSecret(credentialEncrypted);
+    const decrypted = decryptSecret(credentialEncrypted, toolContext("credential", organizationId, tool.id, resolvedAgent?.id));
     const loginFields = extractLoginCredentialFields(decrypted);
     const candidate =
       input.field === "username" ? loginFields.username : loginFields.password;

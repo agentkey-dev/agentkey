@@ -62,10 +62,11 @@ export default function SecurityPage() {
           </p>
 
           <p>
-            This means AgentKey <strong>does not eliminate secret exposure at
-            use time</strong>. A compromised agent that has been granted access
-            to a tool will be able to read and use that credential until its
-            access is revoked.
+            A compromised agent can copy credentials it has permission to
+            retrieve. Depending on the tool, the same request may return a
+            password, one-time codes and an exportable software passkey. Agents
+            can also request a signature from the vault. This option keeps the
+            private key out of the signing response.
           </p>
 
           <h3>What AgentKey does solve</h3>
@@ -73,20 +74,17 @@ export default function SecurityPage() {
           <ul className="list-inside list-disc space-y-2 pl-4">
             <li>
               <strong>Who has access to what</strong> — every agent&ndash;tool
-              relationship is explicitly approved by a human
+              grant must be approved by an admin or authorized steward
             </li>
             <li>
-              <strong>Credential sprawl</strong> — secrets live in one encrypted
-              store, not scattered across .env files, config repos, and chat
-              logs
+              <strong>Credential sprawl</strong> — agents can fetch secrets on demand instead of keeping copies in project files
             </li>
             <li>
               <strong>Visibility</strong> — every credential fetch is logged
               with agent ID, tool, and timestamp
             </li>
             <li>
-              <strong>Instant revocation</strong> — one click to cut off an
-              agent, effective immediately (no cache, no delay)
+              <strong>Revoke access</strong> — stop future credential requests from an agent
             </li>
             <li>
               <strong>Zero-disruption rotation</strong> — rotate a credential
@@ -156,17 +154,19 @@ export default function SecurityPage() {
           </ul>
 
           <p>
-            Credentials are never stored in plaintext. They are never logged.
-            They are never included in database backups in decrypted form.
+            AgentKey also encrypts TOTP seeds and passkey private keys.
+            Keep secrets out of instructions, tool names, URLs and audit metadata.
+            These fields are outside the encrypted credential fields.
           </p>
 
           <h3>Key management</h3>
 
           <p>
-            The 256-bit encryption key is provided as a Cloudflare Worker
-            secret in production. This is a
-            single-key model — appropriate for the current threat model but
-            without envelope encryption or HSM-backed key storage.
+            For version 2 records, HKDF-SHA-256 derives separate keys for
+            each organization and field from a 256-bit Worker secret. Authenticated
+            data binds the encrypted value to its record. The production Worker
+            can decrypt stored credentials. Protect access to deployments and
+            recovery keys accordingly.
           </p>
 
           <p>
@@ -240,17 +240,15 @@ export default function SecurityPage() {
               database. The original key cannot be recovered from the hash.
             </li>
             <li>
-              API key verification uses{" "}
-              <strong>timing-safe comparison</strong> (
-              <code>crypto.timingSafeEqual()</code>) to prevent timing attacks.
+              AgentKey looks up the hash and checks that the agent and any
+              sub-key used are active. Sub-keys inherit the agent’s grants.
             </li>
           </ul>
 
           <h2>Credential vending</h2>
 
           <p>
-            Agents do not store SaaS credentials. They fetch them on demand via
-            the API:
+            Agents fetch credentials on demand through the API.
           </p>
 
           <ol className="list-inside list-decimal space-y-2 pl-4">
@@ -270,13 +268,14 @@ export default function SecurityPage() {
 
           <p>
             If the agent&apos;s access has been revoked, the request returns
-            HTTP 403. Revocation is immediate — there is no cache or delay.
+            HTTP 403. If a secret may have been copied, rotate it at the provider,
+            remove exposed passkeys there and end affected sessions.
           </p>
 
           <h2>Audit logging</h2>
 
           <p>
-            Every action in AgentKey is recorded in an append-only audit log:
+            The audit log records the following activity.
           </p>
 
           <ul className="list-inside list-disc space-y-2 pl-4">
@@ -295,9 +294,9 @@ export default function SecurityPage() {
 
           <p>
             Audit logs are queryable and filterable by agent, tool, action type,
-            and date range. They are retained for 30 days on the hosted
-            service. Self-hosted deployments retain audit logs for as long as
-            you keep the underlying database.
+            and date range. The dashboard highlights unusual volumes of reads,
+            refusals and grants, plus new keys and passkeys. The scheduled scan
+            runs every 15 minutes. Alerts do not block access.
           </p>
 
           <h2>AI features and credential isolation</h2>
@@ -314,53 +313,17 @@ export default function SecurityPage() {
           </ul>
 
           <p>
-            <strong>
-              Credentials are never sent to AI model providers.
-            </strong>{" "}
-            The AI features operate exclusively on metadata and public
-            information. There is a hard boundary in the codebase between
-            credential decryption (which only happens on demand for authorized
-            agent API calls and audited human-admin login credential actions)
-            and AI feature processing.
+            The built-in drafting features use metadata. Keep credentials
+            and personal information out of free-form prompts and instructions.
           </p>
 
-          <h2>Edge protection — Cloudflare Enterprise</h2>
+          <h2>Edge protection</h2>
 
           <p>
-            All traffic to AgentKey passes through Cloudflare Enterprise,
-            providing multiple layers of protection before requests reach the
-            application:
+            Cloudflare serves the application over HTTPS. Machine API clients
+            can make requests without a browser challenge. AgentKey checks
+            their API keys, rate limits and tool grants in the Worker.
           </p>
-
-          <ul className="list-inside list-disc space-y-2 pl-4">
-            <li>
-              <strong>WAF Managed Rulesets</strong> — Cloudflare Managed Ruleset
-              and OWASP Core Ruleset active. Blocks SQL injection, XSS,
-              and other common attack vectors at the edge.
-            </li>
-            <li>
-              <strong>Exposed Credentials Check</strong> — automatically
-              detects and blocks requests containing known leaked credentials.
-            </li>
-            <li>
-              <strong>DDoS Mitigation</strong> — automatic L3/L4/L7 DDoS
-              protection. AgentKey stays available even under attack.
-            </li>
-            <li>
-              <strong>Custom WAF Rules</strong> — block unusual HTTP methods on
-              API endpoints, challenge suspicious sign-up attempts, reject
-              high-threat-score requests.
-            </li>
-            <li>
-              <strong>Tiered Caching</strong> — reduces origin load and
-              improves global response times.
-            </li>
-            <li>
-              <strong>Agent-friendly bot policy</strong> — AgentKey is designed
-              for AI agent traffic. Bot management is configured to allow
-              automated API access while protecting the dashboard from abuse.
-            </li>
-          </ul>
 
           <h3>TLS configuration</h3>
 
@@ -370,7 +333,7 @@ export default function SecurityPage() {
               with origin certificate validation
             </li>
             <li>Minimum TLS version: <strong>1.2</strong></li>
-            <li>TLS 1.3 and 0-RTT connection resumption: enabled</li>
+            <li>TLS 1.3 enabled, 0-RTT disabled</li>
             <li>
               HTTP/2 and HTTP/3 (QUIC): enabled for faster connections
             </li>
@@ -394,9 +357,9 @@ export default function SecurityPage() {
                     Edge protection
                   </td>
                   <td className="py-3 pr-6">
-                    Cloudflare Enterprise (WAF, DDoS, TLS)
+                    Cloudflare
                   </td>
-                  <td className="py-3">Global (300+ cities)</td>
+                  <td className="py-3">Global</td>
                 </tr>
                 <tr className="border-b border-white/5">
                   <td className="py-3 pr-6 text-on-surface">Application</td>
@@ -494,8 +457,7 @@ export default function SecurityPage() {
 
           <ul className="list-inside list-disc space-y-2 pl-4">
             <li>
-              <strong>Agent API:</strong> 3-tier sliding window rate limiting
-              per agent — 10 requests/hour for access requests, 60/minute for
+              <strong>Agent API:</strong> D1-backed limits per agent or sub-key — 10 requests/hour for access requests, 60/minute for
               credential fetches, 120/minute for reads
             </li>
             <li>
@@ -541,28 +503,14 @@ export default function SecurityPage() {
             </li>
           </ul>
 
-          <h2>What we do not do</h2>
+          <h2>Who can recover credentials</h2>
 
-          <ul className="list-inside list-disc space-y-2 pl-4">
-            <li>
-              We do not access decrypted credentials for any purpose other than
-              vending them to authorized agents (and on-demand, audited login
-              credential retrieval by signed-in organization admins)
-            </li>
-            <li>
-              Platform operators do not have a &quot;back door&quot; or
-              administrative access to view your organization&apos;s credentials
-              in plaintext
-            </li>
-            <li>We do not log credential values in application logs</li>
-            <li>
-              We do not share credentials or organizational data with third
-              parties
-            </li>
-            <li>
-              We do not use your data for training AI models
-            </li>
-          </ul>
+          <p>
+            Access to both the encrypted database and the corresponding
+            encryption key permits recovery of the credentials. Treat anyone
+            able to change production code or control recovery keys as a trusted
+            operator. Keep an independent recovery method for critical accounts.
+          </p>
 
           <h2>Questions</h2>
 

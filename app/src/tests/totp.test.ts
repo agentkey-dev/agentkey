@@ -274,6 +274,14 @@ test("getCredentialForAgent and getOtpForAgent vend computed OTP codes without e
     "Raw TOTP seed must never appear in vended OTP payload",
   );
   assert.equal(audits[1].action, "otp.vended");
+  for (const view of ["guide", "primary"] as const) {
+    const reduced = await withDb(db, () =>
+      getCredentialForAgent("org-1", "agent-1", "tool-ms", "Agent", undefined, view),
+    );
+    assert.equal(reduced.otp, undefined);
+    assert.equal(reduced.credential !== undefined, view === "primary");
+    assert.equal(reduced.instructions, credentialResult.instructions);
+  }
 });
 
 test("getOtpForAgent returns 404 and logs otp.refused when a tool has no TOTP secret configured", async () => {

@@ -28,7 +28,7 @@ const homeFaqs = [
   },
   {
     q: "How are credentials stored?",
-    a: "AES-256-GCM encrypted at rest in the database. Agents never store raw secrets — they fetch credentials on demand via the API. When you rotate a shared credential, all agents get the new one automatically on their next fetch.",
+    a: "AES-256-GCM encrypted at rest in the database. Approved agents fetch credentials on demand via the API. When you rotate a shared credential, all agents get the new one automatically on their next fetch.",
   },
   {
     q: 'What\'s a "usage guide"?',
@@ -599,13 +599,13 @@ function Security() {
     {
       icon: <LockIcon />,
       title: "Encryption at Rest",
-      desc: "All SaaS credentials are AES-256 encrypted in the database. Agents receive credentials on demand — they never store raw secrets.",
+      desc: "All SaaS credentials are AES-256 encrypted in the database. Approved agents receive credentials on demand.",
       badge: "AES-256 ENCRYPTED",
     },
     {
       icon: <AuditIcon />,
       title: "Full Audit Log",
-      desc: "Every registration, request, approval, denial, revocation, and credential fetch is logged. Append-only, queryable, filterable by agent, tool, or date.",
+      desc: "Review requests, approvals, revocations and credential access by agent, tool or date.",
       badge: "APPEND-ONLY",
     },
     {

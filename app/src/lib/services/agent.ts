@@ -2,7 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 
 import { appendAuditLog } from "@/lib/audit";
 import { assertGrantCanBeRequested } from "@/lib/core/grants";
-import { decryptSecret } from "@/lib/crypto";
+import { decryptSecret, toolContext } from "@/lib/crypto";
 import { getDb } from "@/lib/db/client";
 import { accessGrants, tools } from "@/lib/db/schema";
 import { AppError, type AgentRequestMetadata } from "@/lib/http";
@@ -263,8 +263,8 @@ export async function requestAccess(
         requestedAt,
         appOrigin,
       });
-    } catch (error) {
-      console.error("Failed to notify access request destinations", error);
+    } catch {
+      console.error("Failed to notify access request destinations");
     }
   }
 
@@ -277,6 +277,7 @@ export async function getCredentialForAgent(
   toolId: string,
   agentName: string,
   requestMetadata?: AgentRequestMetadata,
+  view: "full" | "primary" | "guide" = "full",
 ) {
   const db = getDb();
   const tool = await findToolForAgent(db, organizationId, toolId);
@@ -416,26 +417,33 @@ export async function getCredentialForAgent(
     );
   }
 
-  const passkeys =
-    visiblePasskeyRows.length > 0
-      ? decryptPasskeysForAgent(visiblePasskeyRows)
-      : undefined;
-
-  const credential = credentialEncrypted
-    ? decryptSecret(credentialEncrypted)
-    : JSON.stringify({
-        auth_flow: "passkey",
-        rp_id: passkeys?.[0]?.rp_id ?? null,
-        ...(passkeys?.[0]?.user_name
-          ? { username: passkeys[0].user_name }
-          : {}),
-      });
+  // Apply the requested view before decryption. Keep full as the default
+  // for existing browser integrations that install CDP credentials.
+  const owner = tool.credentialMode === "per_agent" ? agentId : undefined;
+  const passkeys = view === "full" && visiblePasskeyRows.length
+    ? decryptPasskeysForAgent(visiblePasskeyRows)
+    : undefined;
+  const passkeyRefs = view !== "full" && visiblePasskeyRows.length
+    ? visiblePasskeyRows.map(row => ({ id: row.id, rp_id: row.rpId }))
+    : undefined;
+  const first = visiblePasskeyRows[0];
+  const credential = view === "guide"
+    ? undefined
+    : credentialEncrypted
+      ? decryptSecret(credentialEncrypted, toolContext("credential", organizationId, resolvedToolId, owner))
+      : JSON.stringify({
+          auth_flow: "passkey",
+          rp_id: first?.rpId ?? null,
+          ...(first?.userName ? { username: first.userName } : {}),
+        });
   const totpSecretEncrypted =
     tool.credentialMode === "shared"
       ? tool.totpSecretEncrypted
       : grant.totpSecretEncrypted;
-  const otp = totpSecretEncrypted
-    ? generateTotpSnapshot(decryptSecret(totpSecretEncrypted))
+  const otp = view === "full" && totpSecretEncrypted
+    ? generateTotpSnapshot(decryptSecret(
+        totpSecretEncrypted, toolContext("totp", organizationId, resolvedToolId, owner),
+      ))
     : undefined;
 
   await appendAuditLog({
@@ -443,13 +451,14 @@ export async function getCredentialForAgent(
     actorType: "agent",
     actorId: agentId,
     actorLabel: agentName,
-    action: "credential.vended",
+    action: view === "guide" ? "tool.guide_read" : "credential.vended",
     targetType: "tool",
     targetId: resolvedToolId,
     metadata: {
       agentId,
       toolId: resolvedToolId,
       toolName: tool.name,
+      ...(view === "full" ? {} : { view }),
       ...(passkeys ? { passkeyCount: passkeys.length } : {}),
       ...formatRequestAuditMetadata(requestMetadata),
     },
@@ -464,6 +473,7 @@ export async function getCredentialForAgent(
     credential,
     otp,
     passkeys,
+    passkeyRefs,
     instructions: tool.instructions ?? "",
   };
 }
@@ -601,7 +611,10 @@ export async function getOtpForAgent(
     );
   }
 
-  const otp = generateTotpSnapshot(decryptSecret(totpSecretEncrypted));
+  const owner = tool.credentialMode === "per_agent" ? agentId : undefined;
+  const otp = generateTotpSnapshot(decryptSecret(
+    totpSecretEncrypted, toolContext("totp", organizationId, resolvedToolId, owner),
+  ));
 
   await appendAuditLog({
     organizationId,
@@ -666,8 +679,8 @@ export async function suggestTool(
         requestedAt: result.requestedAt,
         appOrigin,
       });
-    } catch (error) {
-      console.error("Failed to notify tool suggestion destinations", error);
+    } catch {
+      console.error("Failed to notify tool suggestion destinations");
     }
   }
 
@@ -779,8 +792,8 @@ export async function suggestToolInstruction(
         requestedAt: result.requestedAt,
         appOrigin,
       });
-    } catch (error) {
-      console.error("Failed to notify instruction suggestion destinations", error);
+    } catch {
+      console.error("Failed to notify instruction suggestion destinations");
     }
   }
 

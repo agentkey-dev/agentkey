@@ -1,57 +1,28 @@
-import {
-  createCipheriv,
-  createDecipheriv,
-  randomBytes,
-} from "node:crypto";
+import { getVaultKeys } from "@/lib/env";
+import { openVaultValue, sealLegacyValue, sealVaultValue } from "@/lib/vault-format";
 
-import { getEncryptionKeyValue } from "@/lib/env";
-
-function resolveEncryptionKey() {
-  const raw = getEncryptionKeyValue();
-
-  const base64Buffer = Buffer.from(raw, "base64");
-  if (base64Buffer.length === 32) {
-    return base64Buffer;
-  }
-
-  const utf8Buffer = Buffer.from(raw, "utf8");
-  if (utf8Buffer.length === 32) {
-    return utf8Buffer;
-  }
-
-  throw new Error(
-    "ENCRYPTION_KEY must be a 32-byte base64 value or a 32-character string.",
-  );
+export function toolContext(kind: "credential" | "totp", organizationId: string, toolId: string, agentId?: string) {
+  const field = kind === "credential" ? "credential_encrypted" : "totp_secret_encrypted";
+  return agentId === undefined
+    ? ["tools", field, organizationId, toolId]
+    : ["access_grants", field, organizationId, toolId, agentId];
 }
 
-export function encryptSecret(plaintext: string) {
-  const key = resolveEncryptionKey();
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key, iv, { authTagLength: 16 });
-  const encrypted = Buffer.concat([
-    cipher.update(plaintext, "utf8"),
-    cipher.final(),
-  ]);
-  const tag = cipher.getAuthTag();
-
-  return Buffer.concat([iv, tag, encrypted]).toString("base64url");
+export function passkeyContext(organizationId: string, toolId: string, agentId: string | null, rpId: string, credentialId: string) {
+  return ["tool_passkeys", "private_key_encrypted", organizationId, toolId, agentId ?? "", rpId, credentialId];
 }
 
-export function decryptSecret(payload: string) {
-  const key = resolveEncryptionKey();
-  const buffer = Buffer.from(payload, "base64url");
-  if (buffer.length < 28 || buffer.toString("base64url") !== payload) {
-    throw new Error("Invalid encrypted credential payload.");
-  }
-  const iv = buffer.subarray(0, 12);
-  const tag = buffer.subarray(12, 28);
-  const encrypted = buffer.subarray(28);
-  const decipher = createDecipheriv("aes-256-gcm", key, iv, { authTagLength: 16 });
+export function webhookContext(service: "slack" | "discord", organizationId: string) {
+  return ["organization_notification_settings", service + "_webhook_encrypted", organizationId];
+}
 
-  decipher.setAuthTag(tag);
+export function encryptSecret(plaintext: string, context: readonly string[] = []) {
+  const keys = getVaultKeys();
+  if (keys.v2) return sealVaultValue(plaintext, context, keys.v2);
+  if (!keys.legacy) throw new Error("Missing vault encryption key.");
+  return sealLegacyValue(plaintext, keys.legacy);
+}
 
-  return Buffer.concat([
-    decipher.update(encrypted),
-    decipher.final(),
-  ]).toString("utf8");
+export function decryptSecret(payload: string, context: readonly string[] = []) {
+  return openVaultValue(payload, context, getVaultKeys());
 }

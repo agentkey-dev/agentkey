@@ -11,6 +11,7 @@ import {
 } from "@/lib/auth/session";
 import { handleRouteError, isSameOriginRequest } from "@/lib/http";
 import { getAppOrigin } from "@/lib/origin";
+import { CALLBACK_POLICY } from "@/lib/response-privacy";
 
 /**
  * Sign-in completion is a two-step flow, deliberately.
@@ -105,7 +106,7 @@ function renderConfirmation(token: string, email: string) {
         "Cache-Control": "no-store, private",
         "Referrer-Policy": "strict-origin",
         "X-Robots-Tag": "noindex, nofollow",
-        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+        "Content-Security-Policy": CALLBACK_POLICY,
         "X-Frame-Options": "DENY",
         "X-Content-Type-Options": "nosniff",
       },

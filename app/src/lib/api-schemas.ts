@@ -117,7 +117,7 @@ export const TOOLS_CREDENTIALS_SCHEMA = {
   method: "GET",
   path: "/api/tools/{tool_id}/credentials",
   description:
-    "Fetch credentials for an approved tool by UUID or config_key slug. Returns the credential, an optional live 2FA/TOTP code snapshot if configured, and a usage guide with company-specific context.",
+    "Fetch credentials for an approved tool by UUID or config_key slug. Returns the credential, an optional live 2FA/TOTP code snapshot if configured, and a usage guide with company-specific context. Use ?view=guide for instructions and passkey references without credential fields, or ?view=primary to include the primary credential without OTP codes or passkey private keys.",
   authentication: "Authorization: Bearer <AGENTKEY_API_KEY>",
   responses: {
     "200": {

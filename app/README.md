@@ -16,7 +16,7 @@ Hosted multi-tenant SaaS for provisioning SaaS tool access to AI agents at agent
 
 Copy `.env.example` to `.env.local` and set:
 
-- `ENCRYPTION_KEY`
+- `ENCRYPTION_KEY_V2` (see [recovery](../RECOVERY.md) before changing an existing key)
 - `APP_URL` (required in production; optional in local development)
 - `TURNSTILE_SECRET_KEY` (production)
 - `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (production)
@@ -45,7 +45,7 @@ This repo is managed from the workspace root. Run the commands above from the ro
 ## Product Flows
 
 - Sign up, create an organization, and land on `/dashboard`
-- Invite teammates from `/dashboard/organization`
+- Manage browser sessions from `/dashboard/organization`
 - Create agents and capture API keys once
 - Add tools in either `shared` or `per_agent` credential mode
 - Let agents call:

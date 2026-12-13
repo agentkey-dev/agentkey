@@ -298,6 +298,12 @@ export default async function DocsPage() {
             step="6"
             title="Agent fetches credentials"
           >
+            <p className="text-sm text-on-surface-variant">
+              Use <code>?view=guide</code> for instructions and passkey references.
+              Use <code>?view=primary</code> to also receive the main credential.
+              Both skip one-time codes and private passkey material. The default
+              response includes all configured factors. Keep it out of logs.
+            </p>
             <CodeBlock title="Fetch credential">
               {`curl ${baseUrl}/api/tools/{tool_id}/credentials \\\n  -H "Authorization: Bearer $AGENTKEY_API_KEY"`}
             </CodeBlock>

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { decryptSecret } from "@/lib/crypto";
+import { decryptSecret, toolContext } from "@/lib/crypto";
 import { accessGrants, agents, auditLog } from "@/lib/db/schema";
 import { AppError } from "@/lib/http";
 import {
@@ -12,7 +12,7 @@ import {
   updateAgent,
 } from "@/lib/services/admin";
 
-process.env.ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
+process.env.ENCRYPTION_KEY_V2 = Buffer.alloc(32, 7).toString("base64");
 
 type GrantStatus = "pending" | "approved" | "denied" | "revoked";
 
@@ -773,7 +773,7 @@ test("approveRequest runs on the direct D1 executor without explicit transaction
 
   assert.equal(updated.status, "approved");
   assert.equal(state.grant.status, "approved");
-  assert.equal(decryptSecret(state.grant.credentialEncrypted ?? ""), "discord_bot_token");
+  assert.equal(decryptSecret(state.grant.credentialEncrypted ?? "", toolContext("credential", "org-1", "tool-1", "agent-1")), "discord_bot_token");
   assert.equal(state.grant.decidedByUserId, "user-1");
   assert.deepEqual(events, ["audit:insert", "grant:update"]);
 });
@@ -965,7 +965,7 @@ test("assignToolToAgent reassigns denied grants to approved", async () => {
   assert.equal(grant.reason, null);
   assert.equal(grant.denialReason, null);
   assert.equal(grant.requestedAt.toISOString(), requestedAt.toISOString());
-  assert.equal(decryptSecret(grant.credentialEncrypted ?? ""), "discord_bot_token");
+  assert.equal(decryptSecret(grant.credentialEncrypted ?? "", toolContext("credential", "org-1", "tool-1", "agent-1")), "discord_bot_token");
 });
 
 test("assignToolToAgent reassigns revoked grants to approved", async () => {

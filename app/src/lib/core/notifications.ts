@@ -453,10 +453,7 @@ export async function dispatchAccessRequestNotifications(
     return {
       provider: jobs[index].provider,
       status: "failed",
-      error:
-        result.reason instanceof Error
-          ? result.reason.message
-          : "Unknown delivery error.",
+      error: "Unknown delivery error.",
       attemptedAt: new Date(),
     } satisfies NotificationSendResult;
   });
@@ -516,10 +513,7 @@ export async function dispatchToolSuggestionNotifications(
     return {
       provider: jobs[index].provider,
       status: "failed",
-      error:
-        result.reason instanceof Error
-          ? result.reason.message
-          : "Unknown delivery error.",
+      error: "Unknown delivery error.",
       attemptedAt: new Date(),
     } satisfies NotificationSendResult;
   });
@@ -578,10 +572,7 @@ export async function dispatchInstructionSuggestionNotifications(
     return {
       provider: jobs[index].provider,
       status: "failed",
-      error:
-        result.reason instanceof Error
-          ? result.reason.message
-          : "Unknown delivery error.",
+      error: "Unknown delivery error.",
       attemptedAt: new Date(),
     } satisfies NotificationSendResult;
   });

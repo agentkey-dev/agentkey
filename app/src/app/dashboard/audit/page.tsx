@@ -2,6 +2,11 @@ import { Suspense } from "react";
 
 import { requireDashboardContext } from "@/lib/auth/admin";
 import { getActionLabel, getActionOptions } from "@/lib/audit-labels";
+import {
+  SECURITY_ALERT_ACTION,
+  securityAlertLink,
+  securityAlertSummary,
+} from "@/lib/security-alerts";
 import { listAgents, listAuditEvents, listTools } from "@/lib/services/admin";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 
@@ -18,6 +23,8 @@ function getMetadataContext(event: {
   const name = typeof m.name === "string" ? m.name : null;
 
   switch (event.action) {
+    case SECURITY_ALERT_ACTION:
+      return securityAlertSummary(m);
     case "agent.created":
       return name ? `Created agent "${name}"` : null;
     case "agent.suspended":
@@ -185,7 +192,7 @@ async function FilterForm({
           </select>
         </label>
         <label className="grid gap-1.5 text-sm text-on-surface-variant">
-          From
+          From (UTC)
           <input
             type="datetime-local"
             name="from"
@@ -194,7 +201,7 @@ async function FilterForm({
           />
         </label>
         <label className="grid gap-1.5 text-sm text-on-surface-variant">
-          To
+          To (UTC)
           <input
             type="datetime-local"
             name="to"
@@ -276,6 +283,11 @@ async function EventList({
                       </span>
                     ) : null}
                   </p>
+                  {event.action === SECURITY_ALERT_ACTION && (
+                    <a href={securityAlertLink(event)} className="text-sm text-primary hover:underline">
+                      Review the preceding 30 minutes
+                    </a>
+                  )}
                 </div>
                 <div className="font-mono text-xs text-on-surface-variant/50">
                   {event.action}

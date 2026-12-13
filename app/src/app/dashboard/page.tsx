@@ -12,7 +12,13 @@ import { getAgentEnvBlock } from "@/lib/agent-onboarding";
 import { getActionLabel } from "@/lib/audit-labels";
 import { getAppOrigin } from "@/lib/origin";
 import {
+  SECURITY_ALERT_ACTION,
+  securityAlertLink,
+  securityAlertSummary,
+} from "@/lib/security-alerts";
+import {
   getDashboardSummary,
+  listAuditEvents,
   listPendingRequests,
   listRecentAuditForDashboard,
 } from "@/lib/services/admin";
@@ -97,6 +103,11 @@ export default async function DashboardPage() {
   );
   const baseUrl = getAppOrigin();
   const showChecklist = summary.onboarding.showChecklist;
+  const alerts = (
+    <Suspense fallback={null}>
+      <SecurityAlerts organizationId={context.organization.id} />
+    </Suspense>
+  );
 
   if (showChecklist) {
     return (
@@ -114,6 +125,7 @@ export default async function DashboardPage() {
           </p>
         </section>
 
+        {alerts}
         <DashboardOnboardingChecklist
           steps={buildOnboardingSteps(summary.onboarding, baseUrl)}
           allComplete={summary.onboarding.isComplete}
@@ -135,6 +147,7 @@ export default async function DashboardPage() {
         </div>
       </section>
 
+      {alerts}
       <Suspense fallback={<MetricsSkeleton />}>
         <MetricsSection
           organizationId={context.organization.id}
@@ -151,6 +164,44 @@ export default async function DashboardPage() {
         </Suspense>
       </section>
     </div>
+  );
+}
+
+function listRecentAlerts(organizationId: string, now = Date.now()) {
+  return listAuditEvents(organizationId, {
+    action: SECURITY_ALERT_ACTION,
+    from: new Date(now - 24 * 60 * 60 * 1000).toISOString(),
+    limit: 3,
+  });
+}
+
+async function SecurityAlerts({ organizationId }: { organizationId: string }) {
+  const alerts = await listRecentAlerts(organizationId);
+  if (!alerts.length) return null;
+
+  return (
+    <section className="space-y-3 border border-amber-400/30 bg-amber-400/5 p-5 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold text-on-surface">Security alerts in the last 24 hours</h2>
+        <a href="/dashboard/audit?action=security.alert" className="text-primary hover:underline">
+          All alerts
+        </a>
+      </div>
+      <ul className="space-y-2">
+        {alerts.map((alert) => (
+          <li key={alert.id} className="flex flex-wrap items-center justify-between gap-2">
+            <span>{securityAlertSummary(alert.metadata)}</span>
+            <a href={securityAlertLink(alert)} className="text-primary hover:underline">
+              Review activity ending at {alert.createdAt.toISOString().slice(11, 16)} UTC
+            </a>
+          </li>
+        ))}
+      </ul>
+      <p className="text-on-surface-variant">
+        Each alert covers 30 minutes. If a change looks unfamiliar, check the audit log
+        and revoke any unauthorized keys.
+      </p>
+    </section>
   );
 }
 

@@ -1,40 +1,22 @@
 import type { NextConfig } from "next";
 import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 
-initOpenNextCloudflareForDev();
+import { buildContentSecurityPolicy } from "./src/lib/response-privacy";
 
-const isDev = process.env.NODE_ENV !== "production";
+// Do not initialize remote AI/email bindings while building production code.
+if (process.env.NODE_ENV === "development") {
+  initOpenNextCloudflareForDev();
+}
 
-const scriptSrc = [
-  "'self'",
-  "https://challenges.cloudflare.com",
-  "'unsafe-inline'",
-  isDev ? "'unsafe-eval'" : null,
-]
-  .filter(Boolean)
-  .join(" ");
-
-const contentSecurityPolicy = [
-  "default-src 'self'",
-  `script-src ${scriptSrc}`,
-  "script-src-attr 'none'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https://*.brandfetch.io https://cdn.brandfetch.io",
-  "font-src 'self' data:",
-  "connect-src 'self' https://challenges.cloudflare.com https://api.brandfetch.io",
-  "frame-src 'self' https://challenges.cloudflare.com https://www.loom.com",
-  "worker-src 'self'",
-  "object-src 'none'",
-  "base-uri 'none'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-].join("; ");
+const contentSecurityPolicy = buildContentSecurityPolicy({
+  dev: process.env.NODE_ENV !== "production",
+});
 
 const securityHeaders = [
   { key: "Content-Security-Policy", value: contentSecurityPolicy },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
-  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Referrer-Policy", value: "strict-origin" },
   {
     key: "Strict-Transport-Security",
     value: "max-age=63072000; includeSubDomains",

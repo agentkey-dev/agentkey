@@ -22,7 +22,7 @@ The following are in scope:
 - Encryption implementation
 
 The following are out of scope:
-- Third-party services (Clerk, Vercel, Neon, Cloudflare)
+- Third-party providers themselves (including Cloudflare)
 - Social engineering attacks
 - Denial of service attacks
 

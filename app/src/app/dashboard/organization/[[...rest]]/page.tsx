@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 
+import { SignOutOtherDevices } from "@/components/dashboard/sign-out-other-devices";
 import { requireDashboardContext } from "@/lib/auth/admin";
 import { getDb } from "@/lib/db/client";
 import { organizationMemberships, users } from "@/lib/db/schema";
@@ -53,6 +54,7 @@ export default async function OrganizationPage() {
           ))}
         </div>
       </section>
+      <SignOutOtherDevices />
     </div>
   );
 }

@@ -411,7 +411,7 @@ export async function executeBatchInboxOperations(
         index,
         action: op.action,
         ok: false,
-        error: error instanceof Error ? error.message : "Operation failed.",
+        error: error instanceof AppError ? error.message : "Operation failed.",
         status: error instanceof AppError ? error.status : 500,
       });
     }

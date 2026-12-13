@@ -23,16 +23,37 @@ take a D1 backup or confirm D1 Time Travel coverage.
 
 ## Secret Rotation
 
-Use `cd app && npx wrangler secret put NAME` for the replacement value, deploy if
-the app code also changed, then run `cd app && npx wrangler secret list`. Only
-these production secrets should remain: `ENCRYPTION_KEY`,
-`NEXT_PUBLIC_BRANDFETCH_CLIENT_ID`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`,
-`TURNSTILE_SECRET_KEY`.
+The current deployment uses `VAULT_MODE=v2` and the Worker secrets
+`ENCRYPTION_KEY_V2`, `NEXT_PUBLIC_BRANDFETCH_CLIENT_ID`,
+`NEXT_PUBLIC_TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`. Never overwrite
+a vault key in place. Use a fresh version identifier, a mixed reader and a
+verified backup. Rotate individual tool credentials through the application.
 
-Do not replace `ENCRYPTION_KEY` alone: existing tool and webhook ciphertext
-would become unreadable. Rotate that key only with a verified backup and a
-coordinated migration that re-encrypts every stored secret and verifies it before
-retiring the old key. Rotate individual tool credentials through the application.
+### Upgrading an existing unversioned installation
+
+1. Follow [recovery](../RECOVERY.md) to escrow the legacy key, generate
+   and escrow an independent random v2 key, then take and verify a snapshot.
+   Confirm a Time Travel bookmark. Verify ownership of the pinned D1 database.
+2. Install `ENCRYPTION_KEY_V2` via protected standard input. Keep the existing
+   `ENCRYPTION_KEY`. Deploy the new Worker with `VAULT_MODE=mixed` and
+   migration 0004. In mixed mode all new writes use v2 and both formats are
+   readable. Confirm normal service before re-encryption. Record this version
+   as the rollback floor. Older versions cannot read new ciphertext.
+3. From the repository root run `node scripts/vault-rotate.mjs check` with
+   a protected pipe feeding a JSON object with fields `legacy` and `v2`.
+   Use the same input for `apply-mixed` after confirming the counts and the
+   backup. The script authenticates every field before any write, compares
+   each old ciphertext during update and verifies the entire result. On a
+   conflict keep mixed mode, check again, then resume. It prints counts only.
+4. Run `node scripts/vault-rotate.mjs check-v2` with the v2 field alone.
+   Verify a new encrypted snapshot and credentials on approved integrations.
+   Once counts match and old requests have drained, deploy strict `v2`,
+   remove the obsolete Worker binding and run the smoke suite. Retain the
+   encrypted old key for older backups. Avoid re-running migration tooling
+   that restores settings from a pre-upgrade copy.
+5. Check the scheduled Worker every 15 minutes. Its alerts use the audit
+   time index and appear in the dashboard and audit log. They never deny
+   requests or change grants.
 
 ## Email Sending Check
 

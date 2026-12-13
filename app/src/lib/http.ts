@@ -224,6 +224,12 @@ export function readTextBody(
   return readBodyWithLimit(request, maxBytes, sizeHintDetail);
 }
 
+// Only retain address-shaped values from proxy headers. These are also used
+// in authentication logs and rate-limit bucket names.
+function clientAddress(value: string) {
+  return /^[a-f0-9:.]{1,45}$/i.test(value) && /[.:]/.test(value) ? value : null;
+}
+
 /**
  * Resolve the client IP from proxy headers.
  *
@@ -238,7 +244,7 @@ export function getClientIp(request: Request) {
   // Cloudflare overwrites this with the real peer address; not client-settable.
   const cfIp = request.headers.get("cf-connecting-ip");
   if (cfIp?.trim()) {
-    return cfIp.trim();
+    return clientAddress(cfIp.trim());
   }
 
   const forwardedFor = request.headers.get("x-forwarded-for");
@@ -253,17 +259,17 @@ export function getClientIp(request: Request) {
     const index = hops.length - trustedProxyCount;
 
     if (index >= 0 && index < hops.length) {
-      return hops[index];
+      return clientAddress(hops[index]);
     }
 
     // Fewer hops than expected (direct hit on the origin, or a misconfigured
     // proxy count): fall back to the rightmost entry, never the leftmost.
     if (hops.length > 0) {
-      return hops[hops.length - 1];
+      return clientAddress(hops[hops.length - 1]);
     }
   }
 
-  return request.headers.get("x-real-ip")?.trim() || null;
+  return clientAddress(request.headers.get("x-real-ip")?.trim() ?? "");
 }
 
 /**
@@ -300,14 +306,23 @@ export type AgentRequestMetadata = {
   caller?: string | null;
 };
 
-export function sanitizeCallerContext(value: string | null | undefined) {
+// Best effort for free-form audit headers. Drop the whole value, before
+// truncation, so a misplaced credential cannot leave a partial value behind.
+const sensitiveMetadata = /sk_(?:agent|steward)_|\b(?:bearer|basic)\s+\S+|otpauth:\/\/|(?:authorization|cookie|secret|password|token|api[_-]?key|private[_-]?key)\s*[:=]|-----BEGIN [^\r\n]*PRIVATE KEY-----/i;
+
+function sanitizeAuditHeader(value: string | null | undefined, limit: number) {
   if (!value) {
     return null;
   }
 
-  const cleaned = value.replace(/[\x00-\x1f\x7f]+/g, " ").trim().slice(0, 160);
+  const cleaned = value.replace(/[\x00-\x1f\x7f]+/g, " ").trim();
+  if (sensitiveMetadata.test(cleaned)) return "[redacted]";
 
-  return cleaned || null;
+  return cleaned.slice(0, limit) || null;
+}
+
+export function sanitizeCallerContext(value: string | null | undefined) {
+  return sanitizeAuditHeader(value, 160);
 }
 
 export function getRequestMetadata(
@@ -315,8 +330,7 @@ export function getRequestMetadata(
   fallbackKeyLabel?: string | null,
 ): AgentRequestMetadata {
   const ip = getClientIp(request);
-  const userAgentRaw = request.headers.get("user-agent");
-  const userAgent = userAgentRaw ? userAgentRaw.slice(0, 256) : null;
+  const userAgent = sanitizeAuditHeader(request.headers.get("user-agent"), 256);
   const headerCaller = sanitizeCallerContext(
     request.headers.get("x-agentkey-caller"),
   );
@@ -409,12 +423,13 @@ export function handleRouteError(error: unknown) {
   }
 
   if (error instanceof ZodError) {
-    const firstIssue = error.issues[0];
-    const field = firstIssue?.path?.join(".") || "input";
+    // Strict object errors otherwise quote arbitrary submitted key names.
     const details = error.issues.map((issue) => ({
       field: issue.path.join(".") || "input",
-      message: issue.message,
+      message: issue.code === "unrecognized_keys" ? "Unexpected field." : issue.message,
     }));
+    const firstIssue = details[0];
+    const field = firstIssue?.field || "input";
     return NextResponse.json(
       {
         error: `Validation error: ${firstIssue?.message ?? "invalid input"} (field: ${field}).`,
@@ -425,6 +440,8 @@ export function handleRouteError(error: unknown) {
     );
   }
 
-  console.error(error);
+  // Driver errors and nested causes can include SQL parameters or whole
+  // request payloads. Keep only a fixed event for correlation with request logs.
+  console.error(JSON.stringify({ event: "api_internal_error" }));
   return jsonError("Internal server error.", 500);
 }

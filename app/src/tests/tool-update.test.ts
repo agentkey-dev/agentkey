@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import test from "node:test";
-import { decryptSecret, encryptSecret } from "@/lib/crypto";
+import { decryptSecret, encryptSecret, toolContext } from "@/lib/crypto";
 import {
   accessGrants,
   auditLog,
@@ -24,6 +24,7 @@ test("tool rotation preserves multiline credentials and returns existing access"
     credentialEncrypted: encryptSecret(originalCredential), totpSecretEncrypted: null,
     credentialLastRotatedAt: new Date("2026-01-01"), credentialExpiresAt: null,
   };
+  process.env.ENCRYPTION_KEY_V2 = randomBytes(32).toString("base64");
   const grants = [
     { requestId: "grant-1", toolId: "tool-1", agentId: "agent-1", agentName: "Approved agent", status: "approved" },
     { requestId: "grant-2", toolId: "tool-1", agentId: "agent-2", agentName: "Pending agent", status: "pending" },
@@ -63,7 +64,8 @@ test("tool rotation preserves multiline credentials and returns existing access"
   globalThis.__toolProvisioningDb = db as never;
   try {
     const updated = await updateTool("org-1", "tool-1", { credential: multilineCredential }, { actorId: "admin-1", actorEmail: "admin@example.invalid" });
-    assert.equal(decryptSecret(stored.credentialEncrypted), multilineCredential);
+    assert.match(stored.credentialEncrypted, /^v2\./);
+    assert.equal(decryptSecret(stored.credentialEncrypted, toolContext("credential", "org-1", "tool-1")), multilineCredential);
     assert.equal(updated.approvedAgents, 1);
     assert.equal(updated.pendingAgents, 1);
     assert.deepEqual(updated.approvedAgentList, [{ agentId: "agent-1", agentName: "Approved agent" }]);
@@ -78,6 +80,7 @@ test("tool rotation preserves multiline credentials and returns existing access"
     assert.equal(stored.credentialLastRotatedAt, rotatedAt);
   } finally {
     globalThis.__toolProvisioningDb = previousDb;
+    delete process.env.ENCRYPTION_KEY_V2;
     if (previousEncryptionKey === undefined) delete process.env.ENCRYPTION_KEY;
     else process.env.ENCRYPTION_KEY = previousEncryptionKey;
   }

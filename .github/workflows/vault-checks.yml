@@ -1,0 +1,31 @@
+name: Vault checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "31 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - run: sudo apt-get update && sudo apt-get install -y age
+      - run: npm install --global npm@11.21.3 --ignore-scripts
+      - run: npm ci --ignore-scripts --no-audit
+      - run: npm run lint
+      - run: npm test
+      - run: node --test scripts/recovery.test.mjs
+      - run: npm run build
+      - run: npm audit --audit-level=high

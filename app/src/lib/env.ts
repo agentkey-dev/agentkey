@@ -17,16 +17,6 @@ function getEnvValue(name: string) {
   }
 }
 
-function getRequiredEnv(name: string) {
-  const value = getEnvValue(name);
-
-  if (!value) {
-    throw new Error(`Missing required environment variable: ${name}`);
-  }
-
-  return value;
-}
-
 function getOptionalEnv(name: string) {
   const value = getEnvValue(name);
 
@@ -37,8 +27,12 @@ function getOptionalEnv(name: string) {
   return value;
 }
 
-export function getEncryptionKeyValue() {
-  return getRequiredEnv("ENCRYPTION_KEY");
+export function getVaultKeys() {
+  const v2 = getOptionalEnv("ENCRYPTION_KEY_V2");
+  const mode = getOptionalEnv("VAULT_MODE");
+  if (mode && mode !== "mixed" && mode !== "v2") throw new Error("Invalid vault mode.");
+  if (mode && !v2) throw new Error("Missing required v2 encryption key.");
+  return { legacy: mode === "v2" ? undefined : getOptionalEnv("ENCRYPTION_KEY"), v2 };
 }
 
 export function getOptionalAppUrl() {

@@ -7,12 +7,14 @@ import { fileURLToPath } from "node:url";
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const baseUrl = process.env.APP_URL || "https://agentkey.dev";
-const expectedSecrets = [
-  "ENCRYPTION_KEY",
+const config = JSON.parse(readFileSync(resolve(appDir, "wrangler.jsonc"), "utf8"));
+const requiredBindings = [
+  "ENCRYPTION_KEY_V2",
   "NEXT_PUBLIC_BRANDFETCH_CLIENT_ID",
   "NEXT_PUBLIC_TURNSTILE_SITE_KEY",
   "TURNSTILE_SECRET_KEY",
 ];
+if (config.vars.VAULT_MODE === "mixed") requiredBindings.push("ENCRYPTION_KEY");
 
 function readLocalEnv(name) {
   const envPath = resolve(appDir, ".env.local");
@@ -132,14 +134,38 @@ export async function assertMachineClientRequests(apiKey) {
   }
 }
 
+// A nonce in the CSP alone is insufficient. Verify the deployed Next renderer
+// used the same nonce on its inline bootstrap scripts, with no reuse across GETs.
+export async function assertPrivatePages() {
+  const seen = new Set();
+  for (const path of ["/sign-in", "/sign-in", "/sign-up"]) {
+    const response = await assertStatus(path, [200]);
+    const policy = response.headers.get("content-security-policy") || "";
+    const scripts = policy.split(";").find((rule) => rule.trim().startsWith("script-src ")) || "";
+    const nonce = scripts.match(/'nonce-([A-Za-z0-9+/_=-]+)'/)?.[1];
+    if (!nonce || seen.has(nonce) || scripts.includes("'unsafe-inline'") || scripts.includes("'unsafe-eval'") ||
+        !scripts.includes("https://challenges.cloudflare.com") ||
+        !response.headers.get("cache-control")?.includes("no-store") ||
+        response.headers.get("referrer-policy") !== "strict-origin") {
+      throw new Error(`${path} returned an inconsistent private page policy.`);
+    }
+    seen.add(nonce);
+    const html = await response.text();
+    const bootstrap = [...html.matchAll(/<script\b([^>]*)>[^<]*self\.__next_f/gi)];
+    if (bootstrap.length === 0 || !bootstrap.every(([, attrs]) => attrs.includes(`nonce="${nonce}"`))) {
+      throw new Error(`${path} bootstrap scripts do not match the CSP nonce.`);
+    }
+  }
+}
+
 async function main() {
   const apiKey = process.env.AGENTKEY_API_KEY || readLocalEnv("AGENTKEY_API_KEY");
 
   await assertMachineClientRequests(apiKey);
+  await assertPrivatePages();
 
   const endpointChecks = [
     ["/", [200]],
-    ["/sign-in", [200]],
     ["/dashboard", [302, 303, 307, 308]],
     ["/api/tools", [401]],
     ["/robots.txt", [200]],
@@ -214,6 +240,7 @@ async function main() {
   });
   const callbackLocation = callbackResponse.headers.get("location");
   if (!callbackLocation || new URL(callbackLocation).origin !== new URL(baseUrl).origin
+    || callbackResponse.headers.get("referrer-policy") !== "no-referrer"
     || !callbackResponse.headers.get("cache-control")?.includes("no-store")) {
     throw new Error("Invalid login tokens must redirect safely without caching.");
   }
@@ -231,20 +258,20 @@ async function main() {
 
   const secretsOutput = wrangler(["secret", "list"]);
   const workerSecretNames = JSON.parse(secretsOutput).map((entry) => entry.name).sort();
-  const expectedSecretNames = [...expectedSecrets].sort();
+  const requiredBindingNames = [...requiredBindings].sort();
 
-  for (const secretName of expectedSecretNames) {
+  for (const secretName of requiredBindingNames) {
     if (!workerSecretNames.includes(secretName)) {
       throw new Error(`Missing Worker secret ${secretName}.`);
     }
   }
 
-  const unexpectedSecrets = workerSecretNames.filter(
-    (secretName) => !expectedSecretNames.includes(secretName),
+  const unrequiredBindings = workerSecretNames.filter(
+    (secretName) => !requiredBindingNames.includes(secretName),
   );
 
-  if (unexpectedSecrets.length > 0) {
-    throw new Error(`Found unexpected Worker secrets: ${unexpectedSecrets.join(", ")}.`);
+  if (unrequiredBindings.length > 0) {
+    throw new Error(`Found unexpected Worker secrets: ${unrequiredBindings.join(", ")}.`);
   }
 
   if (workerSecretNames.some((secretName) => secretName.startsWith("MIGRATION_"))) {

@@ -4,6 +4,9 @@ import Link from "next/link";
 import { MagicLinkChallenge } from "@/components/magic-link-challenge";
 import { getOptionalTurnstileSiteKey } from "@/lib/env";
 
+// Next attaches a fresh script nonce during server rendering.
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   robots: {
     index: false,

@@ -564,6 +564,7 @@ export const auditLog = sqliteTable(
       table.organizationId,
       table.createdAt,
     ),
+    createdIndex: index("audit_log_created_idx").on(table.createdAt),
     actionIndex: index("audit_log_action_idx").on(table.action),
     targetIndex: index("audit_log_target_idx").on(table.targetId),
   }),

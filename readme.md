@@ -15,7 +15,7 @@ Your AI agents need API keys for Stripe, GitHub, Linear, Slack. Today those keys
 AgentKey's take:
 
 - **Agent-driven catalog with human approval** — agents request tools they need, multiple agents can back the same suggestion, and a human approves before any credential is issued. Two agents independently request Linear? You see the demand and decide once.
-- **Credentials are AES-256-GCM encrypted** and vended on demand — agents never store raw secrets
+- **Credentials are AES-256-GCM encrypted** and vended on demand
 - **Every action is audited** — who requested what, who approved it, when credentials were fetched
 - **One-click revoke** — immediate, no config changes needed
 - **AI-powered setup guides** — step-by-step instructions for creating the right credential
@@ -59,7 +59,7 @@ cd agentkey
 
 cp app/.env.example app/.env.local
 # Fill in:
-#   ENCRYPTION_KEY            openssl rand -base64 32
+#   ENCRYPTION_KEY_V2         openssl rand -base64 32
 #   NEXT_PUBLIC_TURNSTILE_SITE_KEY, TURNSTILE_SECRET_KEY
 
 npm install
@@ -103,7 +103,7 @@ for external tools (GitHub, Linear, Notion, etc.).
   specific company uses the tool.
 ````
 
-That's it. No SDK, no wrapper, no framework lock-in. The agent handles the rest — checking the catalog, requesting access, fetching credentials when needed. Your agent's `AGENTKEY_API_KEY` env var is the only secret it ever sees.
+That's it. No SDK, no wrapper, no framework lock-in. The agent handles the rest — checking the catalog, requesting access, fetching credentials when needed. Use `/credentials?view=guide` for instructions alone and `?view=primary` to skip OTP codes and private passkey material. The default response contains the actual secrets.
 
 ## Architecture
 
@@ -136,20 +136,20 @@ AgentKey stores third-party credentials. Security is the product.
 
 | Layer | Implementation |
 |-------|---------------|
-| Edge protection | Cloudflare Enterprise — WAF (OWASP + Managed Rulesets), DDoS mitigation, exposed credential detection |
-| TLS | Full (Strict) SSL, minimum TLS 1.2, TLS 1.3 + 0-RTT, HTTP/3 (QUIC) |
-| Encryption at rest | AES-256-GCM, per-record random IV, 16-byte auth tag |
-| API key storage | SHA-256 hashed, timing-safe comparison |
-| Rate limiting | 4-tier sliding window (agent reads, requests, credentials, admin) + edge-level WAF rules |
+| Edge protection | Cloudflare proxy and HTTPS enforcement |
+| TLS | Full (Strict) SSL, minimum TLS 1.2, TLS 1.3, 0-RTT disabled, HTTP/3 (QUIC) |
+| Encryption at rest | AES-256-GCM with a fresh IV, organization and field key derivation, and authenticated record identity in v2 |
+| API key storage | SHA-256 hash lookup |
+| Rate limiting | D1 fixed windows for agent, admin and sign-in actions |
 | Security headers | CSP, X-Frame-Options, X-Content-Type-Options, Permissions-Policy, HSTS |
-| Audit logging | Append-only, every action logged |
+| Audit logging | Credential reads, grant changes and dashboard security alerts |
 | Failed auth | Structured logging with IP, audit trail for suspended agents |
 
 ### Threat model & non-goals
 
-AgentKey centralizes approval, audit, rotation, and revocation. When an agent fetches a credential, **it receives the actual secret over TLS** and uses it directly against the target service. AgentKey does not eliminate secret exposure at use time — that requires a proxy architecture, which is complementary, not the same thing.
+The Worker can decrypt vault data. Approved agents can receive actual credentials including exportable passkeys and one-time codes. Revocation blocks future reads. Rotate any copied credentials at the provider, remove affected passkeys and end provider sessions. Each sub-key inherits the parent agent’s grants.
 
-If your threat model requires that agents never see raw secrets, you need a proxy. AgentKey can sit in front of one to handle the governance layer (who gets access, when, and with what audit trail).
+Keep recovery independent of the vault. See the [recovery guide](RECOVERY.md) and [production runbook](app/CLOUDFLARE_RUNBOOK.md).
 
 Full details at [agentkey.dev/security](https://agentkey.dev/security).
 

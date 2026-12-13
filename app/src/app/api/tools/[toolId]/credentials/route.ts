@@ -1,6 +1,7 @@
 import { requireAgentRequestContext } from "@/lib/auth/agent";
 import {
   agentCorsPreflight,
+  AppError,
   assertAllowedAgentOrigin,
   handleAgentRouteError,
   getRequestMetadata,
@@ -47,18 +48,23 @@ export async function GET(
       )),
       ...NO_STORE_HEADERS,
     };
+    const views = new URL(request.url).searchParams.getAll("view");
+    const view = views[0] ?? "full";
+    if (views.length > 1 || (view !== "guide" && view !== "primary" && view !== "full")) {
+      throw new AppError("Use one credential view (guide, primary or full).", 400);
+    }
     const credential = await getCredentialForAgent(
       agentContext.organizationId,
       agentContext.agentId,
       toolId,
       agentContext.agentName,
       requestMetadata,
+      view,
     );
 
-    const credentialValue = formatVendedCredentialValue(
-      credential.authType,
-      credential.credential,
-    );
+    const credentialValue = credential.credential === undefined
+      ? undefined
+      : formatVendedCredentialValue(credential.authType, credential.credential);
 
     return withAgentCors(
       request,
@@ -78,7 +84,15 @@ export async function GET(
                 otp_endpoint: `/api/tools/${credential.toolId}/otp`,
               }
             : {}),
-          ...(credential.passkeys
+          ...(view !== "full"
+            ? {
+                view,
+                ...(credential.passkeyRefs ? {
+                  passkey_refs: credential.passkeyRefs,
+                  passkey_assert_endpoint: `/api/tools/${credential.toolId}/passkeys/assert`,
+                } : {}),
+              }
+            : credential.passkeys
             ? {
                 passkeys: credential.passkeys,
                 passkeys_endpoint: `/api/tools/${credential.toolId}/passkeys`,

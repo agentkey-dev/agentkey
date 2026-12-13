@@ -1,7 +1,7 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 
 import { appendAuditLog } from "@/lib/audit";
-import { decryptSecret, encryptSecret } from "@/lib/crypto";
+import { decryptSecret, encryptSecret, passkeyContext } from "@/lib/crypto";
 import { getDb, type DbScope } from "@/lib/db/client";
 import {
   accessGrants,
@@ -269,7 +269,8 @@ export function decryptPasskeysForAgent(
   rows: Array<typeof toolPasskeys.$inferSelect>,
 ): VendedPasskey[] {
   return rows.map((row) =>
-    toVendedPasskey(row, decryptSecret(row.privateKeyEncrypted)),
+    toVendedPasskey(row, decryptSecret(row.privateKeyEncrypted,
+      passkeyContext(row.organizationId, row.toolId, row.agentId, row.rpId, row.credentialId))),
   );
 }
 
@@ -445,7 +446,8 @@ export async function enrollPasskeyForAgent(
       userDisplayName: normalized.userDisplayName,
       algorithm: normalized.algorithm,
       publicKeyFingerprint: normalized.publicKeyFingerprint,
-      privateKeyEncrypted: encryptSecret(normalized.privateKeyBase64),
+      privateKeyEncrypted: encryptSecret(normalized.privateKeyBase64,
+        passkeyContext(organizationId, tool.id, targetAgentId, normalized.rpId, normalized.credentialId)),
       isResidentCredential: normalized.isResidentCredential,
       backupEligibility: normalized.backupEligibility,
       backupState: normalized.backupState,
@@ -710,7 +712,8 @@ export async function assertPasskeyForAgent(
       ? updated.signCount
       : previousSignCount + 1;
 
-  const decryptedPrivateKey = decryptSecret(target.privateKeyEncrypted);
+  const decryptedPrivateKey = decryptSecret(target.privateKeyEncrypted,
+      passkeyContext(target.organizationId, target.toolId, target.agentId, target.rpId, target.credentialId));
   const assertion = signWebAuthnAssertion({
     rpId: target.rpId,
     origin: input.origin,
@@ -868,7 +871,8 @@ export async function createToolPasskeyForAdmin(
       userDisplayName: normalized.userDisplayName,
       algorithm: normalized.algorithm,
       publicKeyFingerprint: normalized.publicKeyFingerprint,
-      privateKeyEncrypted: encryptSecret(normalized.privateKeyBase64),
+      privateKeyEncrypted: encryptSecret(normalized.privateKeyBase64,
+        passkeyContext(organizationId, tool.id, targetAgentId, normalized.rpId, normalized.credentialId)),
       isResidentCredential: normalized.isResidentCredential,
       backupEligibility: normalized.backupEligibility,
       backupState: normalized.backupState,

@@ -1,7 +1,7 @@
 {
   "name": "tool-provisioning",
   "private": true,
-  "packageManager": "npm@11.6.2",
+  "packageManager": "npm@11.21.3",
   "engines": {
     "node": ">=20"
   },
@@ -11,7 +11,9 @@
   "overrides": {
     "@esbuild-kit/core-utils": {
       "esbuild": "^0.28.1"
-    }
+    },
+    "brace-expansion@1": "^1.1.22",
+    "terser": "5.51.4"
   },
   "scripts": {
     "dev": "npm run dev --workspace app",

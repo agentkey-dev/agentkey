@@ -10,7 +10,7 @@ import {
   maskWebhook,
   type NotificationSettingsInput,
 } from "@/lib/core/notifications";
-import { decryptSecret, encryptSecret } from "@/lib/crypto";
+import { decryptSecret, encryptSecret, webhookContext } from "@/lib/crypto";
 import { getDb } from "@/lib/db/client";
 import {
   organizationNotificationSettings,
@@ -33,13 +33,13 @@ export async function getNotificationSettings(organizationId: string) {
     slackConfigured: Boolean(settings?.slackWebhookEncrypted),
     slackWebhookPreview: maskWebhook(
       settings?.slackWebhookEncrypted
-        ? decryptSecret(settings.slackWebhookEncrypted)
+        ? decryptSecret(settings.slackWebhookEncrypted, webhookContext("slack", organizationId))
         : null,
     ),
     discordConfigured: Boolean(settings?.discordWebhookEncrypted),
     discordWebhookPreview: maskWebhook(
       settings?.discordWebhookEncrypted
-        ? decryptSecret(settings.discordWebhookEncrypted)
+        ? decryptSecret(settings.discordWebhookEncrypted, webhookContext("discord", organizationId))
         : null,
     ),
     stewardManaged: Boolean(settings?.stewardManaged),
@@ -74,13 +74,13 @@ export async function upsertNotificationSettings(
     slackWebhookEncrypted: normalized.clearSlack
       ? null
       : normalized.slackWebhook
-        ? encryptSecret(normalized.slackWebhook)
-        : existing?.slackWebhookEncrypted ?? null,
+        ? encryptSecret(normalized.slackWebhook, webhookContext("slack", organizationId))
+        : undefined,
     discordWebhookEncrypted: normalized.clearDiscord
       ? null
       : normalized.discordWebhook
-        ? encryptSecret(normalized.discordWebhook)
-        : existing?.discordWebhookEncrypted ?? null,
+        ? encryptSecret(normalized.discordWebhook, webhookContext("discord", organizationId))
+        : undefined,
     stewardManaged: nextStewardManaged,
     updatedByUserId: actor.actorId,
     updatedByEmail: actor.actorEmail,
@@ -156,10 +156,10 @@ export async function notifyAccessRequestCreated(input: {
   }
 
   const slackWebhook = settings.slackWebhookEncrypted
-    ? decryptSecret(settings.slackWebhookEncrypted)
+    ? decryptSecret(settings.slackWebhookEncrypted, webhookContext("slack", input.organizationId))
     : null;
   const discordWebhook = settings.discordWebhookEncrypted
-    ? decryptSecret(settings.discordWebhookEncrypted)
+    ? decryptSecret(settings.discordWebhookEncrypted, webhookContext("discord", input.organizationId))
     : null;
 
   if (!slackWebhook && !discordWebhook) {
@@ -253,10 +253,10 @@ export async function notifyToolSuggestionCreated(input: {
   }
 
   const slackWebhook = settings.slackWebhookEncrypted
-    ? decryptSecret(settings.slackWebhookEncrypted)
+    ? decryptSecret(settings.slackWebhookEncrypted, webhookContext("slack", input.organizationId))
     : null;
   const discordWebhook = settings.discordWebhookEncrypted
-    ? decryptSecret(settings.discordWebhookEncrypted)
+    ? decryptSecret(settings.discordWebhookEncrypted, webhookContext("discord", input.organizationId))
     : null;
 
   if (!slackWebhook && !discordWebhook) {
@@ -351,10 +351,10 @@ export async function notifyInstructionSuggestionCreated(input: {
   }
 
   const slackWebhook = settings.slackWebhookEncrypted
-    ? decryptSecret(settings.slackWebhookEncrypted)
+    ? decryptSecret(settings.slackWebhookEncrypted, webhookContext("slack", input.organizationId))
     : null;
   const discordWebhook = settings.discordWebhookEncrypted
-    ? decryptSecret(settings.discordWebhookEncrypted)
+    ? decryptSecret(settings.discordWebhookEncrypted, webhookContext("discord", input.organizationId))
     : null;
 
   if (!slackWebhook && !discordWebhook) {

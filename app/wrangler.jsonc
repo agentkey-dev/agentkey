@@ -10,6 +10,8 @@
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS",
+    "html_handling": "none",
+    "not_found_handling": "none",
     "run_worker_first": true
   },
   "observability": {
@@ -22,6 +24,7 @@
   },
   "vars": {
     "APP_ENV": "production",
+    "VAULT_MODE": "v2",
     "APP_URL": "https://agentkey.dev",
     "AI_DRAFT_MODEL": "@cf/moonshotai/kimi-k2.6",
     "AUTH_EMAIL_FROM": "AgentKey <login@agentkey.dev>"

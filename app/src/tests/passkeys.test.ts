@@ -171,8 +171,8 @@ test("passkey-only tools allow optional shared credential at creation and transi
 test("approved agent autonomously enrolls passkey, fetches CDP bundle via /credentials and /passkeys, syncs monotonic signCount, and signs server-side assertions", async () => {
   const previousDb = globalThis.__toolProvisioningDb;
   const previousRl = globalThis.__toolProvisioningRateLimitD1;
-  const previousEncKey = process.env.ENCRYPTION_KEY;
-  process.env.ENCRYPTION_KEY = "a".repeat(32);
+  const previousEncKey = process.env.ENCRYPTION_KEY_V2;
+  process.env.ENCRYPTION_KEY_V2 = randomBytes(32).toString("base64");
   globalThis.__toolProvisioningRateLimitD1 =
     createPassThroughRateLimitD1() as never;
 
@@ -334,6 +334,31 @@ test("approved agent autonomously enrolls passkey, fetches CDP bundle via /crede
     assert.equal(credJson.passkeys.length, 1);
     assert.equal(credJson.passkeys[0].cdp_credential.rpId, "reddit.com");
 
+    // A guide request must work even when private material is unavailable.
+    const pk = passkeyStore[0];
+    const original = pk.privateKeyEncrypted;
+    pk.privateKeyEncrypted = "unreadable";
+    for (const view of ["guide", "primary", "unknown", "guide&view=full"]) {
+      const result = await getToolCredentials(
+        new Request(`https://agentkey.dev/api/tools/${toolRow.configKey}/credentials?view=${view}`, {
+          headers: { Authorization: `Bearer ${agentKey}` },
+        }),
+        { params: Promise.resolve({ toolId: toolRow.configKey }) },
+      );
+      if (view === "unknown" || view.includes("&")) {
+        assert.equal(result.status, 400);
+        continue;
+      }
+      assert.equal(result.status, 200);
+      const body = await result.json() as Record<string, unknown>;
+      assert.equal("credential" in body, view === "primary");
+      assert.deepEqual(body.passkey_refs, [{ id: pk.id, rp_id: "reddit.com" }]);
+      assert.equal("passkeys" in body, false);
+      assert.equal("otp" in body, false);
+      assert.ok(!JSON.stringify(body).includes(privateKeyBase64));
+    }
+    pk.privateKeyEncrypted = original;
+
     // 3. GET /api/tools/{slug}/passkeys returns same vended passkey
     const listRes = await getToolPasskeys(
       new Request(`https://agentkey.dev/api/tools/${toolRow.configKey}/passkeys`, {
@@ -423,6 +448,8 @@ test("approved agent autonomously enrolls passkey, fetches CDP bundle via /crede
     assert.deepEqual(actions, [
       "passkey.enrolled",
       "credential.vended",
+      "tool.guide_read",
+      "credential.vended",
       "passkey.vended",
       "passkey.counter_synced",
       "passkey.asserted",
@@ -431,9 +458,9 @@ test("approved agent autonomously enrolls passkey, fetches CDP bundle via /crede
     globalThis.__toolProvisioningDb = previousDb;
     globalThis.__toolProvisioningRateLimitD1 = previousRl;
     if (previousEncKey === undefined) {
-      delete process.env.ENCRYPTION_KEY;
+      delete process.env.ENCRYPTION_KEY_V2;
     } else {
-      process.env.ENCRYPTION_KEY = previousEncKey;
+      process.env.ENCRYPTION_KEY_V2 = previousEncKey;
     }
   }
 });
