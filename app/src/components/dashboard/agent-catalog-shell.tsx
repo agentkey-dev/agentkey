@@ -12,6 +12,7 @@ import {
   type ReactElement,
 } from "react";
 
+import { AgentIpRestriction } from "@/components/dashboard/agent-ip-restriction";
 import { AgentActionButton } from "@/components/dashboard/agent-action-button";
 import { AgentRotateKeyButton } from "@/components/dashboard/agent-rotate-key-button";
 import { AgentUpdateForm } from "@/components/dashboard/agent-update-form";
@@ -857,12 +858,14 @@ function AgentToolsPanel({
 
 export function AgentCatalogShell({
   agents: initialAgents,
+  currentIp,
   tools,
   brandfetchClientId,
   initialSelectedAgentId,
   children,
 }: {
   agents: AgentCatalogItem[];
+  currentIp: string | null;
   tools: ToolCatalogItem[];
   brandfetchClientId?: string;
   initialSelectedAgentId?: string;
@@ -1164,6 +1167,9 @@ export function AgentCatalogShell({
                           <div className="min-w-0">
                             <div className="truncate font-medium text-on-surface">
                               {agent.name}
+                              {agent.ipRestriction && (
+                                <span className="ml-2 text-xs text-primary">IP restricted</span>
+                              )}
                             </div>
                             {agent.description ? (
                               <div className="mt-0.5 truncate text-xs text-on-surface-variant">
@@ -1330,6 +1336,16 @@ export function AgentCatalogShell({
                     </div>
                   </div>
                 </section>
+
+                <AgentIpRestriction
+                  key={selectedAgent.id}
+                  agent={selectedAgent}
+                  currentIp={currentIp}
+                  onSaved={(ipRestriction) => setAgents((current) =>
+                    current.map((agent) => agent.id === selectedAgent.id
+                      ? { ...agent, ipRestriction } : agent),
+                  )}
+                />
 
                 <AgentToolsPanel
                   key={selectedAgent.id}

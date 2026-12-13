@@ -107,6 +107,10 @@ That's it. No SDK, no wrapper, no framework lock-in. The agent handles the rest 
 
 ## Alerts and delegated approvals
 
+Under **Agents → IP restriction**, optionally lock an agent and all its sub-keys to one IPv4 address, one IPv6 address or /64 network, or both families separated by a comma. Check `client_ip` on `GET /api/me` from the agent first. The dashboard shortcut uses the browser’s IP. A /64 allows the whole IPv6 network, including rotating addresses. Separate cloud jobs from home agents before restricting a shared key.
+
+A blocked request returns 403. Review **Blocked requests** and verify a changed address independently before updating it. Dashboard sign-in stays available. Admin emails run every 15 minutes with a six-hour cooldown per agent. Restrictions do not revoke credentials already retrieved.
+
 Open **Notifications & stewards** to opt into shared credential alerts by admin email, Slack or Discord. Set the actual expiry when creating or editing a shared tool. AgentKey checks every 15 minutes and sends reminders 14 days, 3 days and 24 hours before the cutoff. At expiry, it stops giving agents the credential and sends a final notice. Update or clear the date when rotating it.
 
 OAuth renewal stays with your integration. If renewal fails, an approved agent can report it with an empty `POST /api/tools/{tool_id}/renewal-failed` and its normal AgentKey authorization header. Never include a provider response or tokens. The first report triggers an immediate delivery attempt. Repeated reports for the same credential are grouped for 24 hours.

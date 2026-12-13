@@ -43,6 +43,13 @@
       "when": 1797172534313,
       "tag": "0005_credential_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797189831193,
+      "tag": "0006_agent_ip_restrictions",
+      "breakpoints": true
     }
   ]
 }

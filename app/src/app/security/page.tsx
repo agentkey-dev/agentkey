@@ -243,6 +243,13 @@ export default function SecurityPage() {
               AgentKey looks up the hash and checks that the agent and any
               sub-key used are active. Sub-keys inherit the agent’s grants.
             </li>
+            <li>
+              Admins can restrict an agent and its sub-keys to a public IPv4
+              address, an IPv6 address or /64 network, or both families.
+              AgentKey denies requests outside the restriction or with no
+              verified address and alerts workspace admins. A shared IP can
+              represent multiple devices. Already issued credentials remain usable.
+            </li>
           </ul>
 
           <h2>Credential vending</h2>

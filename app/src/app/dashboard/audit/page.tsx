@@ -25,6 +25,10 @@ function getMetadataContext(event: {
   switch (event.action) {
     case SECURITY_ALERT_ACTION:
       return securityAlertSummary(m);
+    case "auth.ip_blocked":
+      return [m.ip ?? "Unverified IP", m.keyLabel].filter(Boolean).join(" · ");
+    case "agent.ip_restriction_changed":
+      return [name, m.restriction ?? "Restriction removed"].filter(Boolean).join(" · ");
     case "agent.created":
       return name ? `Created agent "${name}"` : null;
     case "agent.suspended":
@@ -278,11 +282,16 @@ async function EventList({
                   <p className="text-sm text-on-surface-variant">
                     {event.actorLabel}
                     {contextInfo ? (
-                      <span className="ml-2 text-on-surface-variant/70">
+                      <span className="ml-2 break-all text-on-surface-variant/70">
                         — {contextInfo}
                       </span>
                     ) : null}
                   </p>
+                  {event.action === "auth.ip_blocked" && (
+                    <a href={`/dashboard/agents?selected=${event.actorId}`} className="text-sm text-primary hover:underline">
+                      Review IP restriction
+                    </a>
+                  )}
                   {event.action === SECURITY_ALERT_ACTION && (
                     <a href={securityAlertLink(event)} className="text-sm text-primary hover:underline">
                       Review the preceding 30 minutes

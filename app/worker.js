@@ -3,6 +3,7 @@ import { serveWithResponsePrivacy } from "./src/lib/response-privacy.ts";
 import { getCanonicalHostResponse } from "./src/lib/canonical-host.ts";
 import { runScheduledMaintenance } from "./src/lib/maintenance.ts";
 import { recordSecurityAlerts } from "./src/lib/security-alerts.ts";
+import { sendIpAlerts } from "./src/lib/ip-alerts.ts";
 import { runCredentialAlerts } from "./src/lib/credential-alerts.ts";
 
 const worker = {
@@ -13,6 +14,9 @@ const worker = {
     );
   },
   scheduled(event, env, ctx) {
+    ctx.waitUntil(sendIpAlerts(env, event.scheduledTime).catch(() => {
+      throw new Error("Agent IP alert scan failed.");
+    }));
     ctx.waitUntil(
       runCredentialAlerts(env)
         .then((result) => {

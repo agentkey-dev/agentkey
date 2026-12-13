@@ -57,6 +57,7 @@ export function createAgentCatalogItem(
     createdByUserId: agent.createdByUserId,
     createdByEmail: agent.createdByEmail,
     status: agent.status,
+    ipRestriction: agent.ipRestriction,
     createdAt: agent.createdAt,
     updatedAt: agent.updatedAt,
     lastActiveAt,
