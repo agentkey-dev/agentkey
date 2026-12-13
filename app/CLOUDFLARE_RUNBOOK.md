@@ -55,6 +55,12 @@ verified backup. Rotate individual tool credentials through the application.
    time index and appear in the dashboard and audit log. They never deny
    requests or change grants.
 
+## Agent IP restrictions
+
+Apply `0006_agent_ip_restrictions.sql` before deploying. Existing agents remain unrestricted. Keep the Worker behind Cloudflare and preserve its trusted `CF-Connecting-IP` header. Missing or invalid addresses, including the shared cross-zone Worker address, fail closed for restricted keys. Never expose a direct origin that accepts client-supplied IP headers. The 15-minute trigger checks blocked events from the past hour, retries failed admin emails and suppresses repeat delivery for six hours per agent and admin.
+
+Once restrictions are enabled, rolling back to a build without enforcement would reopen access. Use a forward fix or suspend affected agents first.
+
 ## Credential alerts
 
 Apply migration `0005_credential_alerts.sql` before deploying the Worker. It adds channel preferences, a delivery table and indexes. Existing workspaces start with all three channels off. The Worker uses the existing 15-minute trigger, `EMAIL`, `AUTH_EMAIL_FROM`, `APP_URL` and the configured vault bindings. Keep the migration if rolling the Worker back.

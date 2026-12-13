@@ -1,3 +1,4 @@
+import { agentClientIp } from "@/lib/agent-ip";
 import { requireAgentRequestContext } from "@/lib/auth/agent";
 import {
   agentCorsPreflight,
@@ -42,6 +43,7 @@ export async function GET(request: Request) {
       jsonSuccess(
         {
           agent_id: context.agentId,
+          client_ip: agentClientIp(request.headers),
           agent_name: context.agentName,
           description: context.agentDescription ?? null,
           created_at: context.createdAt,

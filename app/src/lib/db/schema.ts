@@ -256,6 +256,7 @@ export const agents = sqliteTable(
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
     apiKeyHash: text("api_key_hash").notNull(),
+    ipRestriction: text("ip_restriction"),
     createdByUserId: text("created_by_user_id").notNull(),
     createdByEmail: text("created_by_email").notNull(),
     status: text("status", { enum: agentStatusEnum.enumValues })
@@ -270,6 +271,21 @@ export const agents = sqliteTable(
     ),
     apiKeyHashIndex: uniqueIndex("agents_api_key_hash_idx").on(table.apiKeyHash),
   }),
+);
+
+// One delivery slot per agent and admin, removed when either leaves.
+export const ipAlertDeliveries = sqliteTable(
+  "ip_alert_deliveries",
+  {
+    agentId: text("agent_id").notNull().references(() => agents.id, { onDelete: "cascade" }),
+    membershipId: text("membership_id").notNull().references(() => organizationMemberships.id, { onDelete: "cascade" }),
+    attemptId: text("attempt_id").notNull(),
+    retryAt: requiredDate("retry_at"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.agentId, table.membershipId] }),
+    index("ip_alert_attempt_idx").on(table.attemptId),
+  ],
 );
 
 export const tools = sqliteTable(

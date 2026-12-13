@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 
+import { agentClientIp, matchesRestriction } from "@/lib/agent-ip";
 import { hashAgentApiKey } from "@/lib/agent-keys";
 import { appendAuditLog } from "@/lib/audit";
 import { getDb } from "@/lib/db/client";
@@ -74,13 +75,6 @@ export async function requireAgentRequestContext(request: Request) {
       });
       subKeyId = subKey.id;
       subKeyLabel = subKey.label;
-
-      if (agent && "update" in db && typeof db.update === "function") {
-        db.update(agentKeys)
-          .set({ lastUsedAt: new Date(), updatedAt: new Date() })
-          .where(eq(agentKeys.id, subKey.id))
-          .catch(() => {});
-      }
     }
   }
 
@@ -110,6 +104,34 @@ export async function requireAgentRequestContext(request: Request) {
       403,
       "Contact your admin to reactivate this agent or create a new one.",
     );
+  }
+
+  if (agent.ipRestriction != null) {
+    const clientIp = agentClientIp(request.headers);
+    if (!matchesRestriction(agent.ipRestriction, clientIp)) {
+      await appendAuditLog({
+        organizationId: agent.organizationId,
+        actorType: "agent",
+        actorId: agent.id,
+        actorLabel: agent.name,
+        action: "auth.ip_blocked",
+        targetType: "agent",
+        targetId: agent.id,
+        metadata: { agentId: agent.id, ip: clientIp, keyLabel: subKeyLabel },
+      }).catch(() => console.error("Could not audit a blocked agent IP."));
+      throw new AppError(
+        "This network is not allowed for this agent.",
+        403,
+        "Ask a workspace admin to review the IP restriction under Agents.",
+      );
+    }
+  }
+
+  if (subKeyId) {
+    db.update(agentKeys)
+      .set({ lastUsedAt: new Date(), updatedAt: new Date() })
+      .where(eq(agentKeys.id, subKeyId))
+      .catch(() => {});
   }
 
   return {

@@ -9,6 +9,8 @@ const ACTION_LABELS: Record<string, string> = {
   "passkey.refused": "Passkey request refused",
   "passkey.asserted": "Passkey used for sign-in",
   "agent.created": "Agent registered",
+  "agent.ip_restriction_changed": "Agent IP restriction changed",
+  "auth.ip_blocked": "Agent IP blocked",
   "agent.updated": "Agent updated",
   "agent.key_rotated": "API key rotated",
   "agent.suspended": "Agent suspended",

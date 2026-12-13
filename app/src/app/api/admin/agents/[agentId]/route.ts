@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { getCloudflareEnv } from "@/lib/db/client";
+import { changeAgentRestriction } from "@/lib/services/agent-ip";
 import { getAdminContext } from "@/lib/auth/admin";
 import {
   ADMIN_JSON_BODY_LIMIT,
@@ -81,6 +84,26 @@ export async function DELETE(
     );
 
     return jsonData({ ok: true });
+  } catch (error) {
+    return handleRouteError(error);
+  }
+}
+
+// Only human dashboard sessions can change the network boundary.
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ agentId: string }> },
+) {
+  try {
+    assertSameOriginMutation(request);
+    const admin = await getAdminContext();
+    if (admin.kind === "signed-out") return jsonError("Authentication required.", 401);
+    if (admin.kind === "missing-org") return jsonError("Select a workspace first.", 409);
+    await enforceRateLimit(admin.userId, "admin");
+    const { agentId } = await context.params;
+    assertValidUuid(agentId, "Agent ID");
+    const input = await readJsonBody(request, z.unknown(), ADMIN_JSON_BODY_LIMIT);
+    return jsonData(await changeAgentRestriction(getCloudflareEnv().DB, admin, agentId, input));
   } catch (error) {
     return handleRouteError(error);
   }

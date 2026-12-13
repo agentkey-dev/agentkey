@@ -15,6 +15,7 @@ export async function recordSecurityAlerts(
     WITH activity AS (
       SELECT organization_id, actor_type, actor_id, target_id, created_at,
         CASE
+          WHEN actor_type = 'agent' AND action = 'auth.ip_blocked' THEN 'ip_blocked'
           WHEN actor_type = 'agent' AND action IN (
             'credential.vended', 'otp.vended', 'passkey.vended', 'passkey.asserted'
           ) THEN 'agent_reads'
@@ -43,7 +44,7 @@ export async function recordSecurityAlerts(
         OR (reason = 'admin_reads' AND targets >= 5)
         OR (reason = 'refusals' AND events >= 10)
         OR (reason = 'grants' AND targets >= 10)
-        OR reason IN ('new_key', 'new_passkey')
+        OR reason IN ('new_key', 'new_passkey', 'ip_blocked')
     )
     INSERT INTO audit_log
       (id, organization_id, actor_type, actor_id, actor_label, action,
@@ -76,6 +77,8 @@ export function securityAlertSummary(metadata: Record<string, unknown> | null) {
   const { reason, events, targets } = metadata ?? {};
   if (typeof events !== "number" || typeof targets !== "number") return null;
   switch (reason) {
+    case "ip_blocked":
+      return "An agent key was used outside its allowed network. AgentKey blocked access.";
     case "agent_reads":
       return `An agent made ${events} credential, code or passkey requests across ${targets} ${targets === 1 ? "tool" : "tools"}.`;
     case "admin_reads":
@@ -105,6 +108,10 @@ export function securityAlertLink(event: {
   });
   const agentId = event.metadata?.agentId;
   if (typeof agentId === "string") params.set("agent_id", agentId);
+  if (event.metadata?.reason === "ip_blocked") {
+    params.set("action", "auth.ip_blocked");
+    params.set("to", new Date(end + 60_000).toISOString().slice(0, 16));
+  }
   if (event.metadata?.reason === "new_passkey") params.set("action", "passkey.enrolled");
   if (event.metadata?.reason === "admin_reads") params.set("action", "credential.admin_accessed");
   return `/dashboard/audit?${params}`;

@@ -1150,6 +1150,10 @@ Rules:
                 a: "The API key is wrong, expired, or the agent was suspended. Check the agent's status on the Agents page. If the key was rotated, update it in the agent's config.",
               },
               {
+                q: "Agent gets 403 on every endpoint after a network change",
+                a: "Check Agents → IP restriction and Blocked requests. Verify the agent’s public IP independently before updating it. Use GET /api/me to check client_ip before enabling a restriction. The setting covers the agent and all its sub-keys.",
+              },
+              {
                 q: "Agent gets 403 on /credentials",
                 a: "The agent's access request hasn't been approved yet, was denied, or was revoked. Call GET /api/tools to check the current access state and read any denial_reason.",
               },

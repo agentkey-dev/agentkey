@@ -1,3 +1,5 @@
+import { headers } from "next/headers";
+import { agentClientIp } from "@/lib/agent-ip";
 import { Suspense } from "react";
 
 import { AgentCatalogShell } from "@/components/dashboard/agent-catalog-shell";
@@ -30,7 +32,7 @@ export default async function AgentsPage({
         </h1>
         <p className="mt-3 max-w-2xl text-sm text-on-surface-variant">
           Each agent gets its own API key and its own access requests. Click a
-          row to review pending requests, assign tools, or rotate the key.
+          row to review pending requests, assign tools, restrict IP access, or rotate the key.
         </p>
       </div>
 
@@ -64,6 +66,7 @@ async function AgentsCatalog({
 
   return (
     <AgentCatalogShell
+      currentIp={agentClientIp(await headers())}
       agents={agentRows}
       tools={toolRows}
       brandfetchClientId={brandfetchClientId}
