@@ -1,3 +1,7 @@
+## Cryptography choices
+
+Prefer mature, standards-based post-quantum or hybrid solutions for new features, dependencies and infrastructure. Prioritize long-lived secrets, backups and recovery keys. Follow [the project policy](CONTRIBUTING.md#cryptography) and verify the actual configuration or output. Preserve existing agent workflows. Get the owner's approval before any change that would reduce agent autonomy.
+
 ## Tool Access — AgentKey
 
 You have access to AgentKey, a central service that manages your credentials for external tools (GitHub, Linear, Notion, etc.).

@@ -10,7 +10,7 @@ Thanks for your interest in contributing to AgentKey. We welcome bug reports, fe
 ```bash
 cd app
 cp .env.example .env.local
-# Fill in ENCRYPTION_KEY and Turnstile keys
+# Fill in ENCRYPTION_KEY_V2 and Turnstile keys
 npm install
 npm run db:migrate:local
 npm run dev
@@ -41,6 +41,12 @@ Bigger contributions (please open an issue first to discuss):
 - Follow the existing code style (TypeScript, Tailwind, Drizzle ORM)
 - Don't add dependencies without justification
 - Security-sensitive changes (crypto, auth, credential handling) require extra review
+
+## Cryptography
+
+Prefer reviewed implementations of standardized post-quantum algorithms or established hybrid protocols when choosing libraries, providers and defaults. Give long-lived encrypted data and key exchange priority. Use AES-256-GCM for vault records. For new [recovery archives](RECOVERY.md), use age's hybrid ML-KEM-768 + X25519 recipient and verify the resulting file.
+
+Check what the deployed system actually negotiates or writes. Keep legacy decryption available for recovery, test migration and restore, and avoid silent downgrades. Where compatibility requires a classical algorithm, document the reason and what would allow migration. Revisit passkey and TLS signature support as clients and providers adopt post-quantum standards.
 
 ## Security issues
 

@@ -7,7 +7,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { sealLegacyValue, sealVaultValue, vaultColumns } from "../app/src/lib/vault-format.ts";
-import { inspectDump, run } from "./recovery.mjs";
+import { inspectDump, requirePostQuantum, run } from "./recovery.mjs";
 
 const legacy = randomBytes(32).toString("base64");
 const v2 = randomBytes(32).toString("base64");
@@ -50,11 +50,35 @@ async function getSyntheticDumps(t) {
   return { empty, current, mixed: await dump(), db, restore: await local.getD1Database("RESTORE") };
 }
 
-test("disposable D1 → encrypted backup → offline SQLite restore and field authentication", async t => {
+test("classical age archives remain readable but new writes refuse a downgrade", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "agentkey-classical-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const identity = join(dir, "identity.txt");
+  execFileSync("age-keygen", ["-pq=false", "-o", identity], { env, stdio: "ignore" });
+  const recipient = execFileSync("age-keygen", ["-y", identity], { env, encoding: "utf8" }).trim();
+  const archive = join(dir, "db.sql.age");
+  const key = join(dir, "v2.age");
+  const { current } = await getSyntheticDumps(t);
+  const network = t.mock.method(globalThis, "fetch", () => assert.fail("Unexpected network access"));
+  for (const command of ["backup", "snapshot", "escrow"]) {
+    const options = command === "backup" ? ["--allow-d1-maintenance"] : [];
+    await assert.rejects(run([command, recipient, archive, ...options]), /post-quantum/);
+    assert.equal(existsSync(archive), false);
+  }
+  for (const [file, input] of [[archive, current], [key, v2]]) {
+    const ciphertext = execFileSync("age", ["-e", "-r", recipient], { env, input });
+    assert.throws(() => requirePostQuantum(ciphertext), /post-quantum/);
+    writeFileSync(file, ciphertext, { mode: 0o600 });
+  }
+  await run(["verify", identity, archive, "--v2", key]);
+  assert.equal(network.mock.callCount(), 0);
+});
+
+test("disposable D1 → hybrid age backup → offline SQLite restore and field authentication", async t => {
   const dir = mkdtempSync(join(tmpdir(), "agentkey-drill-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const identity = join(dir, "identity.txt");
-  execFileSync("age-keygen", ["-o", identity], { env, stdio: "ignore" });
+  execFileSync("age-keygen", ["-pq", "-o", identity], { env, stdio: "ignore" });
   const recipient = execFileSync("age-keygen", ["-y", identity], { env, encoding: "utf8" }).trim();
   const archive = join(dir, "db.sql.age");
   const old = join(dir, "legacy.age");
@@ -140,6 +164,11 @@ test("disposable D1 → encrypted backup → offline SQLite restore and field au
   }
   fault = null;
   await run(args);
+  for (const file of [archive, snapshot, old, active]) {
+    const info = JSON.parse(execFileSync("age-inspect", ["--json", file], { env }));
+    assert.equal(info.postquantum, "yes");
+    assert.deepEqual(info.stanza_types, ["mlkem768x25519"]);
+  }
   const sql = execFileSync("age", ["-d", "-i", identity, snapshot], { env, encoding: "utf8" });
   assert.ok(sql.includes('CREATE TABLE `rate_limit_buckets`'));
   assert.ok(sql.includes('INSERT INTO "d1_migrations"'));

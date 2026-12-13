@@ -21,7 +21,14 @@ jobs:
         with:
           node-version: "24"
           package-manager-cache: false
-      - run: sudo apt-get update && sudo apt-get install -y age
+      - name: Install age with hybrid recipient support
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 -o age.tar.gz \
+            https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-linux-amd64.tar.gz
+          echo "cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10  age.tar.gz" | sha256sum --check -
+          tar -xzf age.tar.gz age/age age/age-keygen age/age-inspect
+          echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
       - run: npm install --global npm@11.21.3 --ignore-scripts
       - run: npm ci --ignore-scripts --no-audit
       - run: npm run lint

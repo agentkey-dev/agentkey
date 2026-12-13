@@ -1,4 +1,4 @@
-// Node 24.12+, age. No npm dependencies or application environment needed.
+// Node 24.12+, age 1.3+ with age-inspect. No npm dependencies or application environment needed.
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -19,13 +19,23 @@ function check(ok, message) {
   if (!ok) throw new RecoveryError(message);
 }
 
-function age(args, input) {
-  const result = spawnSync("age", args, {
+function runAge(command, args, input) {
+  const result = spawnSync(command, args, {
     input, maxBuffer: maxBytes + 1024 * 1024, timeout: 120_000,
     env: { PATH: process.env.PATH }, stdio: ["pipe", "pipe", "ignore"],
   });
-  check(result.status === 0 && result.stdout?.length, "Check age, recipient, identity, file integrity and size.");
+  check(result.status === 0 && result.stdout?.length, `Check ${command}, recipient, identity, file integrity and size.`);
   return result.stdout;
+}
+
+// Check the emitted header as well as the supplied recipient. An additional
+// classical recipient would leave a second way to open the same archive.
+export function requirePostQuantum(ciphertext) {
+  const info = JSON.parse(runAge("age-inspect", ["--json"], ciphertext));
+  const types = info.stanza_types;
+  check(info.postquantum === "yes" && Array.isArray(types) &&
+    types.length === 1 && types[0] === "mlkem768x25519",
+    "Expected a single native post-quantum age recipient in the archive.");
 }
 
 function parseKey(bytes) {
@@ -262,7 +272,8 @@ export async function run([command, first, path, ...options]) {
   check(first && path, usage);
   if (command === "verify") {
     check(options.length === 2 || options.length === 4, usage);
-    const decrypt = file => age(["-d", "-i", resolve(first), resolve(file)]);
+    // Historical X25519 archives must remain recoverable.
+    const decrypt = file => runAge("age", ["-d", "-i", resolve(first), resolve(file)]);
     const keys = {};
     for (let i = 0; i < options.length; i += 2) {
       const flag = options[i];
@@ -281,8 +292,12 @@ export async function run([command, first, path, ...options]) {
   const target = join(dir, basename(path));
   check(dir !== root && !dir.startsWith(root + sep) && target.endsWith(".age") && !existsSync(target),
     "Choose a new .age file outside the repository.");
-  check(/^age1[a-z0-9]+$/.test(first), "Expected a native public age recipient.");
-  const encrypt = data => age(["-e", "-r", first], data);
+  check(/^age1pq1[a-z0-9]+$/.test(first), "Expected a native post-quantum age recipient (age1pq1…).");
+  const encrypt = data => {
+    const ciphertext = runAge("age", ["-e", "-r", first], data);
+    requirePostQuantum(ciphertext);
+    return ciphertext;
+  };
   if (command === "escrow") {
     check(!process.stdin.isTTY && options.length === 0, "Pipe a single vault key to escrow.");
     publish(target, encrypt(Buffer.from(parseKey(readFileSync(0)))));
