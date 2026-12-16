@@ -3,13 +3,16 @@ import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 
 import {
+  prioritizeSecurityAlerts,
   recordSecurityAlerts,
   securityAlertLink,
+  securityAlertPriority,
   securityAlertSummary,
 } from "@/lib/security-alerts";
 
 const now = Date.parse("2026-06-01T10:00:00Z");
 const minute = 60_000;
+const day = 24 * 60 * minute;
 
 // Node 20 has no built-in SQLite. On newer runtimes exercise the actual SQL
 // against the migrated schema, including the atomic INSERT and cooldown.
@@ -122,4 +125,84 @@ test("high-volume access, key issuance and grant alerts leave ordinary work alon
     assert.ok(securityAlertSummary(metadata));
     if (alert.target_type !== "agent") assert.equal(metadata.agentId, null);
   }
+});
+
+test("agent_reads suppresses routine high-throughput peaks against prior 7-day baseline but alerts on 2x spikes", options, async () => {
+  const f = fixture();
+  // Seed 7 prior days of steady multi-tool bursts (80 reads across 15 distinct tools per day).
+  for (let d = 1; d <= 7; d++) {
+    const t = now - d * day - 15 * minute;
+    f.add("credential.vended", 14, { time: t });
+    f.add("credential.vended", 66, { time: t, sameTool: true });
+  }
+  // Routine window matching historical daily peak (80 reads, 15 tools) does not alert.
+  f.add("credential.vended", 14, { time: now - 5 * minute });
+  f.add("credential.vended", 66, { time: now - 5 * minute, sameTool: true });
+  assert.equal(await f.scan(), 0);
+
+  // Another agent in the same org with no baseline still alerts at the static floor.
+  f.add("credential.vended", 12, { actor: "second", time: now - 5 * minute });
+  assert.equal(await f.scan(), 1);
+
+  // A 2x spike in distinct tools (>= 30) on the high-volume agent still alerts.
+  f.add("credential.vended", 15, { time: now - 2 * minute });
+  assert.equal(await f.scan(), 1);
+  const firstAlert = f.alerts().find((a) => a.target_id === "first");
+  assert.ok(firstAlert);
+  assert.deepEqual(JSON.parse(firstAlert.metadata), {
+    reason: "agent_reads",
+    events: 95,
+    targets: 30,
+    agentId: "first",
+  });
+
+  // After cooldown, a >= 2x spike in total read volume on one tool also alerts
+  // (accounting for the 95-event window 7h earlier entering day 0 -> ~82.1 avg peak -> ~164.3 threshold).
+  const later = now + 7 * 60 * minute;
+  f.add("credential.vended", 170, { time: later - 5 * minute, sameTool: true });
+  assert.equal(await f.scan(later), 1);
+});
+
+test("agent_reads baseline resists single-day poisoning and tracks events and tools independently", options, async () => {
+  const f = fixture();
+  // One anomalous day yesterday cannot inflate a quiet agent's 7-day baseline above the floor.
+  f.add("credential.vended", 200, { time: now - day, sameTool: true });
+  f.add("credential.vended", 60, { time: now - 5 * minute, sameTool: true });
+  assert.equal(await f.scan(), 1);
+
+  // Steady high single-tool read volume does not suppress a sudden 12-tool sweep.
+  const f2 = fixture();
+  for (let d = 1; d <= 7; d++) {
+    f2.add("credential.vended", 80, { time: now - d * day - 15 * minute, sameTool: true });
+  }
+  f2.add("credential.vended", 80, { time: now - 5 * minute, sameTool: true });
+  assert.equal(await f2.scan(), 0);
+  f2.add("credential.vended", 12, { time: now - 2 * minute });
+  assert.equal(await f2.scan(), 1);
+});
+
+test("prioritizeSecurityAlerts keeps high-severity alerts ahead of routine agent_reads", () => {
+  const make = (id: string, reason: string, offsetMinutes: number) => ({
+    id,
+    createdAt: new Date(now + offsetMinutes * minute),
+    metadata: { reason, events: 1, targets: 1 },
+  });
+  const alerts = [
+    make("reads-3", "agent_reads", 60),
+    make("reads-2", "agent_reads", 40),
+    make("reads-1", "agent_reads", 20),
+    make("refusals", "refusals", 10),
+    make("ip", "ip_blocked", 5),
+    make("key", "new_key", 15),
+  ];
+  assert.ok(securityAlertPriority({ reason: "ip_blocked" }) > securityAlertPriority({ reason: "refusals" }));
+  assert.ok(securityAlertPriority({ reason: "refusals" }) > securityAlertPriority({ reason: "agent_reads" }));
+  assert.deepEqual(
+    prioritizeSecurityAlerts(alerts, 3).map((a) => a.id),
+    ["key", "ip", "refusals"],
+  );
+  assert.deepEqual(
+    prioritizeSecurityAlerts([make("r1", "agent_reads", 1), make("r2", "agent_reads", 2)], 3).map((a) => a.id),
+    ["r2", "r1"],
+  );
 });

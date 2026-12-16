@@ -12,6 +12,7 @@ import { getAgentEnvBlock } from "@/lib/agent-onboarding";
 import { getActionLabel } from "@/lib/audit-labels";
 import { getAppOrigin } from "@/lib/origin";
 import {
+  prioritizeSecurityAlerts,
   SECURITY_ALERT_ACTION,
   securityAlertLink,
   securityAlertSummary,
@@ -167,12 +168,13 @@ export default async function DashboardPage() {
   );
 }
 
-function listRecentAlerts(organizationId: string, now = Date.now()) {
-  return listAuditEvents(organizationId, {
+async function listRecentAlerts(organizationId: string, now = Date.now()) {
+  const alerts = await listAuditEvents(organizationId, {
     action: SECURITY_ALERT_ACTION,
     from: new Date(now - 24 * 60 * 60 * 1000).toISOString(),
-    limit: 3,
+    limit: 50,
   });
+  return prioritizeSecurityAlerts(alerts, 3);
 }
 
 async function SecurityAlerts({ organizationId }: { organizationId: string }) {
