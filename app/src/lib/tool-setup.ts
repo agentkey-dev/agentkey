@@ -12,6 +12,7 @@ export type ToolSetupFormState = {
   loginPassword: string;
   totpSecret: string;
   instructions: string;
+  grantAgentIds: string[];
 };
 
 export const EMPTY_TOOL_SETUP_FORM: ToolSetupFormState = {
@@ -26,6 +27,7 @@ export const EMPTY_TOOL_SETUP_FORM: ToolSetupFormState = {
   loginPassword: "",
   totpSecret: "",
   instructions: "",
+  grantAgentIds: [],
 };
 
 export type ToolDraftFields = {
@@ -55,8 +57,29 @@ export function expiryForSave(date: string, saved: Date | string | null = null) 
   return Number.isNaN(end.getTime()) ? undefined : end.toISOString();
 }
 
+export function getDefaultGrantAgentIds(
+  agents: readonly { id: string; status: string }[] = [],
+  suggestion?: SuggestedToolContext | null,
+) {
+  if (!suggestion) {
+    return [];
+  }
+
+  const activeIds = new Set(
+    agents.filter((agent) => agent.status === "active").map((agent) => agent.id),
+  );
+
+  return suggestion.supporters
+    .map((supporter) => supporter.agentId)
+    .filter(
+      (agentId, index, list) =>
+        activeIds.has(agentId) && list.indexOf(agentId) === index,
+    );
+}
+
 export function getInitialToolSetupForm(
   suggestion?: SuggestedToolContext | null,
+  agents: readonly { id: string; status: string }[] = [],
 ): ToolSetupFormState {
   if (!suggestion) {
     return EMPTY_TOOL_SETUP_FORM;
@@ -66,6 +89,7 @@ export function getInitialToolSetupForm(
     ...EMPTY_TOOL_SETUP_FORM,
     name: suggestion.name,
     url: suggestion.url ?? "",
+    grantAgentIds: getDefaultGrantAgentIds(agents, suggestion),
   };
 }
 
@@ -93,6 +117,7 @@ export function withCredentialMode(
     loginUsername: credentialMode === "per_agent" ? "" : form.loginUsername,
     loginPassword: credentialMode === "per_agent" ? "" : form.loginPassword,
     totpSecret: credentialMode === "per_agent" ? "" : form.totpSecret,
+    grantAgentIds: credentialMode === "per_agent" ? [] : form.grantAgentIds,
   };
 }
 

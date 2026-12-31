@@ -1,6 +1,7 @@
-import { getAdminContext, toAdminActor } from "@/lib/auth/admin";
+import { getAdminContext, stewardHasScope, toAdminActor } from "@/lib/auth/admin";
 import {
   ADMIN_JSON_BODY_LIMIT,
+  AppError,
   handleRouteError,
   jsonData,
   jsonError,
@@ -49,6 +50,20 @@ export async function POST(request: Request) {
       createToolSchema,
       ADMIN_JSON_BODY_LIMIT,
     );
+
+    if (
+      parsed.grantAgentIds &&
+      parsed.grantAgentIds.length > 0 &&
+      context.authMethod === "steward_key" &&
+      !stewardHasScope(context.stewardScopes ?? [], "grants:write")
+    ) {
+      throw new AppError(
+        "Steward key lacks required scope: grants:write.",
+        403,
+        "Grant 'grants:write' or '*' when creating the steward key.",
+      );
+    }
+
     const created = await createTool(
       context.organization.id,
       parsed,

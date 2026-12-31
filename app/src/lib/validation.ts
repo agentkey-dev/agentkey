@@ -107,6 +107,7 @@ export const createToolSchema = z
     totpSecret: z.string().trim().max(500).optional(),
     instructions: z.string().trim().max(TOOL_INSTRUCTIONS_MAX_LENGTH).optional(),
     sourceSuggestionId: z.string().uuid().optional(),
+    grantAgentIds: z.array(z.string().uuid()).max(100).optional(),
   })
   .superRefine((value, ctx) => {
     if (
@@ -142,6 +143,19 @@ export const createToolSchema = z
         code: "custom",
         message: "Per-agent tools cannot store a shared TOTP secret.",
         path: ["totpSecret"],
+      });
+    }
+
+    if (
+      value.credentialMode === "per_agent" &&
+      value.grantAgentIds &&
+      value.grantAgentIds.length > 0
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "Only shared tools can grant access immediately during creation.",
+        path: ["grantAgentIds"],
       });
     }
 

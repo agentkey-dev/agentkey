@@ -1269,6 +1269,7 @@ async function createToolInDb(
     totpSecret?: string;
     instructions?: string;
     sourceSuggestionId?: string;
+    grantAgentIds?: string[];
   },
   actor: Actor,
   options?: { suppressAudit?: boolean },
@@ -1277,6 +1278,33 @@ async function createToolInDb(
   const sharedCredential = input.credential?.trim();
   const sharedTotpSecret = input.totpSecret?.trim();
   const nextInstructions = input.instructions?.trim() || null;
+  const requestedGrantAgentIds = Array.from(new Set(input.grantAgentIds ?? []));
+
+  // D1 runs without true multi-statement rollback, so validate target agents
+  // before inserting the tool row.
+  if (requestedGrantAgentIds.length > 0) {
+    if (input.credentialMode !== "shared") {
+      throw new AppError(
+        "Only shared tools can grant access immediately during creation.",
+        400,
+      );
+    }
+
+    const matchedAgents = await db.query.agents.findMany({
+      where: and(
+        eq(agents.organizationId, organizationId),
+        inArray(agents.id, requestedGrantAgentIds),
+      ),
+    });
+
+    if (matchedAgents.length !== requestedGrantAgentIds.length) {
+      throw new AppError("One or more selected agents were not found.", 404);
+    }
+
+    if (matchedAgents.some((agent) => agent.status === "suspended")) {
+      throw new AppError("Suspended agents cannot be assigned tools.", 409);
+    }
+  }
   const configKey = await resolveToolConfigKey(
     db,
     organizationId,
@@ -1384,6 +1412,16 @@ async function createToolInDb(
       : "tool_created",
   });
 
+  for (const agentId of requestedGrantAgentIds) {
+    await assignToolToAgentInDb(
+      db,
+      organizationId,
+      agentId,
+      { toolId: created.id },
+      actor,
+    );
+  }
+
   const accessSummary = await getToolAccessLists(
     db,
     organizationId,
@@ -1409,6 +1447,7 @@ export async function createTool(
     totpSecret?: string;
     instructions?: string;
     sourceSuggestionId?: string;
+    grantAgentIds?: string[];
   },
   actor: Actor,
   options?: { suppressAudit?: boolean; db?: DbScope },

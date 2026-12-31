@@ -8,6 +8,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { unwrapResponseData } from "@/components/dashboard/api";
+import type { AgentCatalogItem } from "@/lib/agent-catalog";
 import { getBrandfetchLogoUrl } from "@/lib/tool-branding";
 import type {
   SuggestedToolContext,
@@ -192,8 +193,8 @@ function SuggestionContextCard({
           From agent suggestion
         </div>
         <p className="mt-1 text-sm text-on-surface-variant">
-          Saving this tool resolves the suggestion and opens pending access
-          requests for the agents below.
+          Saving this tool resolves the suggestion. Checked agents get access
+          immediately, and unchecked supporters receive pending access requests.
         </p>
       </div>
       <div className="space-y-3">
@@ -268,17 +269,23 @@ function MarkdownGuide({ content }: { content: string }) {
 
 export function ToolCreateForm({
   aiDraftingEnabled,
+  agents = [],
   suggestion,
   onCreated,
   brandfetchClientId,
 }: {
   aiDraftingEnabled: boolean;
+  agents?: Pick<AgentCatalogItem, "id" | "name" | "status">[];
   suggestion?: SuggestedToolContext | null;
   onCreated: (tool: ToolCatalogItem) => void;
   brandfetchClientId?: string;
 }) {
-  const [form, setForm] = useState<ToolSetupFormState>(
-    getInitialToolSetupForm(suggestion),
+  const activeAgents = agents.filter((agent) => agent.status === "active");
+  const supporterAgentIds = new Set(
+    (suggestion?.supporters ?? []).map((supporter) => supporter.agentId),
+  );
+  const [form, setForm] = useState<ToolSetupFormState>(() =>
+    getInitialToolSetupForm(suggestion, activeAgents),
   );
   const [docsUrl, setDocsUrl] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -322,7 +329,7 @@ export function ToolCreateForm({
   function resetForm() {
     guideAbortRef.current?.abort();
     guideAbortRef.current = null;
-    setForm(getInitialToolSetupForm(suggestion));
+    setForm(getInitialToolSetupForm(suggestion, activeAgents));
     setDocsUrl("");
     setShowAdvanced(false);
     setShowTotpInput(false);
@@ -582,6 +589,11 @@ export function ToolCreateForm({
                     : undefined,
                 instructions: form.instructions,
                 sourceSuggestionId: suggestion?.id,
+                grantAgentIds:
+                  form.credentialMode === "shared" &&
+                  form.grantAgentIds.length > 0
+                    ? form.grantAgentIds
+                    : undefined,
               }),
             });
             const data = await response.json();
@@ -997,6 +1009,84 @@ Rules:
             <p className="text-xs text-rose-300">{draftError}</p>
           ) : null}
         </div>
+
+        {form.credentialMode === "shared" && activeAgents.length > 0 ? (
+          <div className="space-y-2.5 border-t border-white/5 pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-2 text-sm text-on-surface-variant">
+                Grant access immediately
+                <span className="font-mono text-[10px] uppercase tracking-widest text-on-surface-variant/60">
+                  optional
+                </span>
+              </span>
+              {activeAgents.length > 1 ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setForm((current) => ({
+                      ...current,
+                      grantAgentIds:
+                        current.grantAgentIds.length === activeAgents.length
+                          ? []
+                          : activeAgents.map((agent) => agent.id),
+                    }))
+                  }
+                  className="font-mono text-[10px] uppercase tracking-widest text-primary hover:underline"
+                >
+                  {form.grantAgentIds.length === activeAgents.length
+                    ? "Clear all"
+                    : "Select all"}
+                </button>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {activeAgents.map((agent) => {
+                const checked = form.grantAgentIds.includes(agent.id);
+                const requested = supporterAgentIds.has(agent.id);
+
+                return (
+                  <label
+                    key={agent.id}
+                    className={`inline-flex cursor-pointer items-center gap-2 border px-3 py-1.5 text-xs transition-colors ${
+                      checked
+                        ? "border-primary/50 bg-primary/15 text-on-surface"
+                        : "border-white/10 bg-surface text-on-surface-variant hover:border-white/20"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(event) => {
+                        const isChecked = event.target.checked;
+                        setForm((current) => ({
+                          ...current,
+                          grantAgentIds: isChecked
+                            ? current.grantAgentIds.includes(agent.id)
+                              ? current.grantAgentIds
+                              : [...current.grantAgentIds, agent.id]
+                            : current.grantAgentIds.filter(
+                                (id) => id !== agent.id,
+                              ),
+                        }));
+                      }}
+                      className="accent-primary"
+                    />
+                    <span>{agent.name}</span>
+                    {requested ? (
+                      <span className="font-mono text-[10px] uppercase tracking-wider text-primary">
+                        requested
+                      </span>
+                    ) : null}
+                  </label>
+                );
+              })}
+            </div>
+            <p className="text-xs text-on-surface-variant/70">
+              Selected agents can fetch this credential right away without
+              submitting an access request.
+            </p>
+          </div>
+        ) : null}
 
         <div className="space-y-4 border-t border-white/5 pt-4">
           <button

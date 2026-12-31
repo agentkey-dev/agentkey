@@ -4,11 +4,14 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { CredentialExpiryInput } from "@/components/dashboard/credential-expiry-input";
+import { ToolCreateForm } from "@/components/dashboard/tool-create-form";
 import {
   EMPTY_TOOL_SETUP_FORM,
   canContinueFromGuideStep,
   expiryDateInput,
   expiryForSave,
+  getDefaultGrantAgentIds,
+  getInitialToolSetupForm,
   getSuggestionAgentContext,
   normalizeGuideMarkdown,
   withCredentialMode,
@@ -111,4 +114,62 @@ test("guide markdown normalization unwraps a fenced markdown response", () => {
     "# Setup\n\n1. Open settings",
   );
   assert.equal(normalizeGuideMarkdown("# Setup\n\n1. Open settings"), "# Setup\n\n1. Open settings");
+});
+
+test("inline grant defaults pre-select only active suggestion supporters and clear on per-agent mode", () => {
+  const agents = [
+    { id: "00000000-0000-4000-8000-000000000101", name: "Worker Bot", status: "active" as const },
+    { id: "00000000-0000-4000-8000-000000000102", name: "Paused Bot", status: "suspended" as const },
+    { id: "00000000-0000-4000-8000-000000000103", name: "Other Bot", status: "active" as const },
+  ];
+  const suggestion = {
+    id: "00000000-0000-4000-8000-000000000201",
+    name: "Status Page",
+    url: "https://status.example.com",
+    supporterCount: 2,
+    firstRequestedAt: new Date("2026-03-29T10:00:00Z"),
+    lastRequestedAt: new Date("2026-03-29T11:00:00Z"),
+    supporters: [
+      {
+        agentId: "00000000-0000-4000-8000-000000000101",
+        agentName: "Worker Bot",
+        latestReason: "Inspect status page incidents",
+        firstRequestedAt: new Date("2026-03-29T10:00:00Z"),
+        lastRequestedAt: new Date("2026-03-29T10:30:00Z"),
+      },
+      {
+        agentId: "00000000-0000-4000-8000-000000000102",
+        agentName: "Paused Bot",
+        latestReason: "Read status metrics",
+        firstRequestedAt: new Date("2026-03-29T10:15:00Z"),
+        lastRequestedAt: new Date("2026-03-29T10:45:00Z"),
+      },
+    ],
+  };
+
+  assert.deepEqual(getDefaultGrantAgentIds(agents, null), []);
+  assert.deepEqual(getDefaultGrantAgentIds(agents, suggestion), [
+    "00000000-0000-4000-8000-000000000101",
+  ]);
+
+  const initialized = getInitialToolSetupForm(suggestion, agents);
+  assert.deepEqual(initialized.grantAgentIds, [
+    "00000000-0000-4000-8000-000000000101",
+  ]);
+  assert.deepEqual(withCredentialMode(initialized, "per_agent").grantAgentIds, []);
+
+  const markup = renderToStaticMarkup(
+    createElement(ToolCreateForm, {
+      aiDraftingEnabled: false,
+      agents,
+      suggestion,
+      onCreated: () => {},
+    }),
+  );
+  const grantSection = markup.slice(markup.indexOf("Grant access immediately"));
+  assert.match(grantSection, /Grant access immediately/);
+  assert.match(grantSection, /checked=""[^>]*><span[^>]*>Worker Bot<\/span>/);
+  assert.match(grantSection, /Other Bot/);
+  assert.doesNotMatch(grantSection, /Paused Bot/);
+  assert.match(grantSection, /requested/);
 });

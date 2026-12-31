@@ -1398,36 +1398,61 @@ export function ToolCatalogShell({
         <ToolCreateForm
           key={activeSuggestion?.id ?? "create-tool"}
           aiDraftingEnabled={aiDraftingEnabled}
+          agents={agents}
           suggestion={activeSuggestion}
           brandfetchClientId={brandfetchClientId}
           onCreated={(tool) => {
             setTools((current) => [tool, ...current]);
-            if (tool.pendingAgentList.length > 0) {
+            if (
+              tool.pendingAgentList.length > 0 ||
+              tool.approvedAgentList.length > 0
+            ) {
               setAgents((current) =>
                 current.map((agent) => {
+                  const approved = tool.approvedAgentList.find(
+                    (entry) => entry.agentId === agent.id,
+                  );
                   const pending = tool.pendingAgentList.find(
                     (entry) => entry.agentId === agent.id,
                   );
 
-                  if (!pending) return agent;
+                  if (!approved && !pending) return agent;
 
-                  const pendingTools = agent.pendingTools.some(
-                    (entry) => entry.toolId === tool.id,
-                  )
-                    ? agent.pendingTools
-                    : [
-                        ...agent.pendingTools,
-                        {
-                          requestId: pending.requestId,
-                          toolId: tool.id,
-                          toolName: tool.name,
-                          toolCredentialMode: tool.credentialMode,
-                        },
-                      ];
+                  const grantedTools = approved
+                    ? agent.grantedTools.some(
+                        (entry) => entry.toolId === tool.id,
+                      )
+                      ? agent.grantedTools
+                      : [
+                          ...agent.grantedTools,
+                          { toolId: tool.id, toolName: tool.name },
+                        ]
+                    : agent.grantedTools;
+
+                  const pendingTools = approved
+                    ? agent.pendingTools.filter(
+                        (entry) => entry.toolId !== tool.id,
+                      )
+                    : pending &&
+                        !agent.pendingTools.some(
+                          (entry) => entry.toolId === tool.id,
+                        )
+                      ? [
+                          ...agent.pendingTools,
+                          {
+                            requestId: pending.requestId,
+                            toolId: tool.id,
+                            toolName: tool.name,
+                            toolCredentialMode: tool.credentialMode,
+                          },
+                        ]
+                      : agent.pendingTools;
 
                   return {
                     ...agent,
+                    toolsGranted: grantedTools.map((entry) => entry.toolName),
                     toolsPending: pendingTools.map((entry) => entry.toolName),
+                    grantedTools,
                     pendingTools,
                   };
                 }),

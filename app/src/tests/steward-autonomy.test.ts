@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { POST as postStewardKey } from "@/app/api/admin/steward-keys/route";
 import { GET as getStewardRadar } from "@/app/api/admin/steward/radar/route";
+import { POST as postAdminTools } from "@/app/api/admin/tools/route";
 import { PUT as putAdminTool } from "@/app/api/admin/tools/[toolId]/route";
 import {
   generateAgentApiKey,
@@ -12,16 +13,18 @@ import {
 import { getAdminContext } from "@/lib/auth/admin";
 import { requireAgentRequestContext } from "@/lib/auth/agent";
 import {
+  accessGrants,
   auditLog,
   toolInstructionSuggestions,
   toolInstructionVersions,
   tools,
 } from "@/lib/db/schema";
 import { AppError, getRequestMetadata } from "@/lib/http";
-import { getToolHealthStatus, updateTool } from "@/lib/services/admin";
+import { createTool, getToolHealthStatus, updateTool } from "@/lib/services/admin";
 import { notifyToolSuggestionCreated } from "@/lib/services/notifications";
 import { detectVendAnomalies } from "@/lib/services/steward";
 import { formatVendedCredentialValue } from "@/lib/totp";
+import { createToolSchema } from "@/lib/validation";
 
 function createPassThroughRateLimitD1() {
   return {
@@ -891,5 +894,310 @@ test("GET /api/admin/steward/radar exposes lastVendedAt, vendsLast1h, and vendAn
   } finally {
     globalThis.__toolProvisioningDb = previousDb;
     globalThis.__toolProvisioningRateLimitD1 = previousRl;
+  }
+});
+
+test("POST /api/admin/tools validates grantAgentIds, enforces grants:write for steward keys, and grants selected agents inline", async () => {
+  const agentId = "00000000-0000-4000-8000-000000000401";
+  const suspendedAgentId = "00000000-0000-4000-8000-000000000402";
+  const orgId = "00000000-0000-4000-8000-000000000410";
+
+  const perAgentParse = createToolSchema.safeParse({
+    name: "Per-Agent Tool",
+    authType: "api_key",
+    credentialMode: "per_agent",
+    grantAgentIds: [agentId],
+  });
+  assert.equal(perAgentParse.success, false);
+
+  const sharedParse = createToolSchema.safeParse({
+    name: "Shared Tool",
+    authType: "api_key",
+    credentialMode: "shared",
+    credential: "example_synthetic_token",
+    grantAgentIds: [agentId],
+  });
+  assert.equal(sharedParse.success, true);
+
+  // Steward key with only tools:write must be rejected with 403 when grantAgentIds is non-empty.
+  const previousDb = globalThis.__toolProvisioningDb;
+  const previousRl = globalThis.__toolProvisioningRateLimitD1;
+  globalThis.__toolProvisioningRateLimitD1 = createPassThroughRateLimitD1() as never;
+  const toolsOnlyKey = generateStewardApiKey();
+  const toolsOnlyHash = hashAgentApiKey(toolsOnlyKey);
+  const orgRow = {
+    id: orgId,
+    name: "Synthetic Org",
+    slug: "synthetic-org",
+    legacyClerkOrgId: null,
+    onboardingDismissedAt: null,
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+    updatedAt: new Date("2026-01-01T00:00:00Z"),
+  };
+
+  globalThis.__toolProvisioningDb = {
+    select() {
+      return {
+        from() {
+          return this;
+        },
+        innerJoin() {
+          return this;
+        },
+        where() {
+          return this;
+        },
+        limit: async () => [
+          {
+            key: {
+              id: "00000000-0000-4000-8000-000000000499",
+              organizationId: orgId,
+              name: "Tools Only Steward",
+              keyPrefix: toolsOnlyKey.slice(0, 16),
+              keyHash: toolsOnlyHash,
+              scopes: ["tools:write"],
+              status: "active",
+              revokedAt: null,
+            },
+            organization: orgRow,
+          },
+        ],
+      };
+    },
+    update() {
+      return {
+        set() {
+          return { where: async () => {} };
+        },
+      };
+    },
+  } as never;
+
+  try {
+    const res = await postAdminTools(
+      new Request("https://agentkey.test/api/admin/tools", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${toolsOnlyKey}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          name: "Shared Tool",
+          authType: "api_key",
+          credentialMode: "shared",
+          credential: "example_synthetic_token",
+          grantAgentIds: [agentId],
+        }),
+      }),
+    );
+    assert.equal(res.status, 403);
+    const body = (await res.json()) as { error: string };
+    assert.match(body.error, /grants:write/);
+  } finally {
+    globalThis.__toolProvisioningDb = previousDb;
+    globalThis.__toolProvisioningRateLimitD1 = previousRl;
+  }
+
+  // Service-level tests: pre-validation before insert + inline grant creation.
+  const previousEncKey = process.env.ENCRYPTION_KEY_V2;
+  process.env.ENCRYPTION_KEY_V2 = Buffer.alloc(32, 9).toString("base64");
+  try {
+    let toolInsertedOnBadAgent = false;
+    const missingAgentDb = {
+      query: {
+        agents: {
+          findMany: async () => [],
+        },
+      },
+      insert() {
+        toolInsertedOnBadAgent = true;
+        throw new Error("should not insert tool when agent is missing");
+      },
+    };
+    await assert.rejects(
+      () =>
+        createTool(
+          orgId,
+          {
+            name: "Shared Tool",
+            description: "",
+            authType: "api_key",
+            credentialMode: "shared",
+            credential: "example_synthetic_token",
+            grantAgentIds: [agentId],
+          },
+          { actorId: "admin-1", actorEmail: "admin@example.com", actorType: "human" },
+          { db: missingAgentDb as never },
+        ),
+      (err: unknown) => err instanceof AppError && err.status === 404,
+    );
+    assert.equal(toolInsertedOnBadAgent, false);
+
+    let toolInsertedOnSuspended = false;
+    const suspendedAgentDb = {
+      query: {
+        agents: {
+          findMany: async () => [
+            { id: suspendedAgentId, organizationId: orgId, status: "suspended" },
+          ],
+        },
+      },
+      insert() {
+        toolInsertedOnSuspended = true;
+        throw new Error("should not insert tool when agent is suspended");
+      },
+    };
+    await assert.rejects(
+      () =>
+        createTool(
+          orgId,
+          {
+            name: "Shared Tool",
+            description: "",
+            authType: "api_key",
+            credentialMode: "shared",
+            credential: "example_synthetic_token",
+            grantAgentIds: [suspendedAgentId],
+          },
+          { actorId: "admin-1", actorEmail: "admin@example.com", actorType: "human" },
+          { db: suspendedAgentDb as never },
+        ),
+      (err: unknown) => err instanceof AppError && err.status === 409,
+    );
+    assert.equal(toolInsertedOnSuspended, false);
+
+    let createdToolRow: Record<string, unknown> | null = null;
+    const insertedGrants: Array<Record<string, unknown>> = [];
+    const auditActions: string[] = [];
+    const happyDb = {
+      query: {
+        agents: {
+          findMany: async () => [
+            { id: agentId, organizationId: orgId, name: "Worker Bot", status: "active" },
+          ],
+          findFirst: async () => ({
+            id: agentId,
+            organizationId: orgId,
+            name: "Worker Bot",
+            status: "active",
+          }),
+        },
+        tools: {
+          findMany: async () => [],
+          findFirst: async () => createdToolRow,
+        },
+        toolSuggestions: {
+          findMany: async () => [],
+        },
+        accessGrants: {
+          findFirst: async () => null,
+        },
+      },
+      select() {
+        let targetTable: unknown = null;
+        return {
+          from(table: unknown) {
+            targetTable = table;
+            return this;
+          },
+          innerJoin() {
+            return this;
+          },
+          where() {
+            const rows =
+              targetTable === tools
+                ? []
+                : insertedGrants.map((grant) => ({
+                    id: grant.id,
+                    agentId: grant.agentId,
+                    agentName: "Worker Bot",
+                    toolId: grant.toolId,
+                    status: grant.status,
+                  }));
+            const result = Promise.resolve(rows) as Promise<typeof rows> & {
+              orderBy: () => Promise<typeof rows>;
+            };
+            result.orderBy = async () => rows;
+            return result;
+          },
+        };
+      },
+      insert(table: unknown) {
+        return {
+          values(values: Record<string, unknown>) {
+            if (table === tools) {
+              createdToolRow = {
+                ...values,
+                createdAt: new Date("2026-06-15T09:00:00Z"),
+                updatedAt: new Date("2026-06-15T09:00:00Z"),
+              };
+              return { returning: async () => [createdToolRow] };
+            }
+            if (table === toolInstructionVersions) {
+              return {
+                returning: async () => [
+                  { ...values, id: "00000000-0000-4000-8000-000000000450" },
+                ],
+              };
+            }
+            if (table === accessGrants) {
+              insertedGrants.push(values);
+              return { returning: async () => [values] };
+            }
+            if (table === auditLog) {
+              auditActions.push(String(values.action));
+              return Promise.resolve([]);
+            }
+            return { returning: async () => [values] };
+          },
+        };
+      },
+      update(table: unknown) {
+        return {
+          set(values: Record<string, unknown>) {
+            return {
+              where() {
+                return {
+                  returning: async () => {
+                    if (table === tools && createdToolRow) {
+                      createdToolRow = { ...createdToolRow, ...values };
+                      return [createdToolRow];
+                    }
+                    return [];
+                  },
+                };
+              },
+            };
+          },
+        };
+      },
+    };
+
+    const created = await createTool(
+      orgId,
+      {
+        name: "Shared Tool",
+        description: "Synthetic shared tool",
+        authType: "api_key",
+        credentialMode: "shared",
+        credential: "example_synthetic_token",
+        grantAgentIds: [agentId, agentId],
+      },
+      { actorId: "admin-1", actorEmail: "admin@example.com", actorType: "human" },
+      { db: happyDb as never },
+    );
+
+    assert.equal(created.approvedAgents, 1);
+    assert.equal(created.pendingAgents, 0);
+    assert.deepEqual(created.approvedAgentList, [
+      { agentId, agentName: "Worker Bot" },
+    ]);
+    assert.equal(insertedGrants.length, 1);
+    assert.equal(insertedGrants[0]?.status, "approved");
+    assert.ok(auditActions.includes("tool.created"));
+    assert.ok(auditActions.includes("grant.assigned"));
+  } finally {
+    if (previousEncKey === undefined) delete process.env.ENCRYPTION_KEY_V2;
+    else process.env.ENCRYPTION_KEY_V2 = previousEncKey;
   }
 });
